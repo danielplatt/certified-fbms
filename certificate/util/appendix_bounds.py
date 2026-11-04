@@ -9,6 +9,7 @@ from flint import acb, arb
 
 from . import fourier
 from .arithmetic import norm, upper
+from .mfs import tail_bounds, tail_weights
 
 
 def collar_bound(c0, omega, r_star=0):
@@ -109,26 +110,8 @@ def mfs_tail_bounds(field, q, caps, N):
     Bounds on individual circles are square-summed. Only outside-cap sources
     contribute to the remainder tail.
     """
-    assert N >= 0
-    assert q.shape[1] == len(field["a"]) == len(caps)
-    strengths = [norm(a) for a in field["a"]]
-    trace_tails, remainder_tails = [], []
-    m = N+1
-    for k, row in enumerate(q):
-        trace, remainder = arb(0), arb(0)
-        for l, ratio in enumerate(row):
-            assert ratio.is_finite()
-            rho = ratio.abs_upper()
-            assert rho < 1
-            z = rho*rho
-            power = rho**m
-            trace += strengths[l]*power/(1-z).sqrt()
-            if caps[l] != k:
-                series = (1+m*m)/(1-z)+2*m*z/(1-z)**2+z*(1+z)/(1-z)**3
-                remainder += strengths[l]*power*series.sqrt()
-        trace_tails.append(upper(trace/(2*arb.pi().sqrt()*m)))
-        remainder_tails.append(upper(remainder/arb.pi().sqrt()))
-    return {"t_tail_L2": norm(trace_tails), "Rt_tail_H1": norm(remainder_tails)}
+    assert q.shape[1] == len(field["a"])
+    return tail_bounds(field, tail_weights(q, caps, N))
 
 
 def normalization_errors(P):

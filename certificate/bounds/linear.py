@@ -236,40 +236,44 @@ class Assembly:
             yield np.stack([-G[:, :, j, 1], G[:, :, j, 0]], axis=2), self.frame_error
 
 
-def high_column_norms(columns, N):
-    """Bound B by its finite high-mode columns and their L2 errors.
+class HighColumnNorms:
+    """Accumulate the norm bound for B from the columns of B*.
 
-    Each item is (polynomial, error). We compute the induced 1 and infinity
-    norms in the real orthonormal Fourier basis on modes n>N, accumulating
-    row sums without retaining the whole rectangular matrix. Zero rows may
-    be omitted. Transposition exchanges the two induced norms.
+    Use the real orthonormal Fourier basis on modes n>N. Row sums suffice;
+    the rectangular matrix is never retained. Transposition exchanges the
+    induced 1 and infinity norms.
 
     For column errors e_i with ||e_i||<=E_i, contractivity and Cauchy--Schwarz
     give ||sum_i x_i (I-Pi_N)e_i|| <= sum_i |x_i| E_i
     <= (sum_i E_i^2)^(1/2) ||x||_2. This bounds B-B_hat; using the largest
     individual E_i alone would not bound the operator error.
     """
-    row_sums = {}
-    maximum_column_sum, squared_errors = arb(0), arb(0)
-    for f, error in columns:
+    def __init__(self, N):
+        self.N = N
+        self.row_sums = {}
+        self.maximum_column_sum, self.squared_errors = arb(0), arb(0)
+
+    def add(self, f, error):
         M = fourier.degree(f)
         column_sum = arb(0)
         for k in range(len(f)):
             for a in range(f.shape[2]):
-                for n in range(N+1, M+1):
+                for n in range(self.N+1, M+1):
                     value = f[k, M+n, a]
                     for kind, part in enumerate((value.real, value.imag)):
                         entry = upper(2*arb.pi().sqrt()*part.abs_upper())
                         row = (k, a, n, kind)
-                        row_sums[row] = row_sums.get(row, arb(0))+entry
+                        self.row_sums[row] = self.row_sums.get(row, arb(0))+entry
                         column_sum += entry
-        maximum_column_sum = max(maximum_column_sum, upper(column_sum))
-        squared_errors += error**2
-    maximum_row_sum = max((upper(s) for s in row_sums.values()), default=arb(0))
-    finite = upper((maximum_column_sum*maximum_row_sum).sqrt())
-    error = upper(squared_errors.sqrt())
-    return {"B_hat_norm_1": maximum_row_sum, "B_hat_norm_infinity": maximum_column_sum,
-            "B_hat_bound": finite, "B_error": error, "B_bound": upper(finite+error)}
+        self.maximum_column_sum = max(self.maximum_column_sum, upper(column_sum))
+        self.squared_errors += error**2
+
+    def bounds(self):
+        maximum_row_sum = max((upper(s) for s in self.row_sums.values()), default=arb(0))
+        finite = upper((self.maximum_column_sum*maximum_row_sum).sqrt())
+        error = upper(self.squared_errors.sqrt())
+        return {"B_hat_norm_1": maximum_row_sum, "B_hat_norm_infinity": self.maximum_column_sum,
+                "B_hat_bound": finite, "B_error": error, "B_bound": upper(finite+error)}
 
 
 def bound_C(base, geometry, C_R, N):
@@ -338,22 +342,6 @@ def a_priori_bound(base, geometry, collar, alpha, beta):
             "Svmu_rho_H1_bound": finite_row, "kappa": kappa}
 
 
-def certify_column(assembly, fitter, i):
-    """Compute one DtN approximation, fill A, and return its B* column.
-
-    For a Fourier input, prop:DtN-error uses f=Gamma P_i and Q=G P_i;
-    Assembly.input_error supplies the H2 error. For a moduli input, f=Q
-    is the polynomial alpha_j*h_hat+beta_j*P', so its input error is zero.
-    The fitted field's trace mismatch and tails are certified independently
-    of the approximate inverse used to choose its coefficients.
-    """
-    Q = assembly.target(i)
-    field, mfs = fitter.fit(Q)
-    column = appendix.dtn_approximation(Q, assembly.input_error(i), assembly.C_R,
-                                        mfs, fitter.tail_bounds(field))
-    return assembly.consume(i, column)
-
-
 def run_certificate(case):
     settings = load_settings(case)
     ctx.prec = settings["precision"]
@@ -378,15 +366,23 @@ def run_certificate(case):
     print("Preparing the MFS fitting inverse", flush=True)
     fitter = MFSFitter(c0, choices["fit_degree"], choices["fit_ratio"], choices["dtn_N"])
 
-    def columns():
-        for i in range(assembly.nf+assembly.nm):
-            yield certify_column(assembly, fitter, i)
-            if (i+1) % 25 == 0:
-                print("Columns", i+1, "/", assembly.nf+assembly.nm, flush=True)
-        yield from assembly.rotation_columns()
-
-    bounds = high_column_norms(columns(), choices["N"])
-    del fitter
+    high_columns = HighColumnNorms(choices["N"])
+    for i in range(assembly.nf+assembly.nm):
+        Q = assembly.target(i)
+        field, mfs = fitter.fit(Q)
+        # prop:DtN-error: the fit chooses coefficients; mismatch and tails
+        # certify the field independently of the approximate fitting inverse.
+        column = appendix.dtn_approximation(Q, assembly.input_error(i), assembly.C_R,
+                                            mfs, fitter.tail_bounds(field))
+        polynomial, error = assembly.consume(i, column)
+        high_columns.add(polynomial, error)
+        del Q, field, mfs, column, polynomial
+        if (i+1) % 25 == 0:
+            print("Columns", i+1, "/", assembly.nf+assembly.nm, flush=True)
+    for polynomial, error in assembly.rotation_columns():
+        high_columns.add(polynomial, error)
+    bounds = high_columns.bounds()
+    del fitter, high_columns, polynomial
     print("Certifying the inverse with INTLAB", flush=True)
     inverse = inverse_A_bound(assembly.A, FOLDER / f"results/linear/{case}")
     bounds.update(bound_C(base, geometry, collar["C_R"], choices["N"]))

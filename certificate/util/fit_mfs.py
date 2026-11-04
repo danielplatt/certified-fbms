@@ -7,11 +7,11 @@ the resulting frozen field independently of the accuracy of that solve.
 """
 
 import numpy as np
-from flint import acb, acb_mat, arb, arb_mat
+from flint import arb, arb_mat
 
 from . import fourier
-from .arithmetic import norm, upper
-from .mfs import mfs_from_data, source_fourier_factors
+from .mfs import (evaluate_mfs, fourier_kernels, mfs_from_data,
+                  source_fourier_factors, tail_bounds, tail_weights)
 
 
 class MFSFitter:
@@ -49,37 +49,15 @@ class MFSFitter:
             identity[l, l] = 1
         self.inverse = matrix.solve(identity, algorithm="approx").mid()
         del matrix, identity
-        self.tail_weights = self._tail_weights()
-
-    def _kernels(self, k, N):
-        """Positive Fourier modes from prop:mfs-fourier-coefficients.
-
-        Column zero multiplies the constant; the other columns multiply the
-        individual charges. Both t and R_c0 t are evaluated directly, with no
-        high-mode approximation and no subtraction of nearly equal fields.
-        """
-        trace, remainder = acb_mat(N+1, self.count+1), acb_mat(N+1, self.count+1)
-        scale = 1/(4*arb.pi())
-        trace[0, 0] = 1
-        for l in range(self.count):
-            trace[0, l+1] = -scale*self.logarithms[k, l]
-            outside = self.caps[l] != k
-            if outside:
-                remainder[0, l+1] = -2*scale
-            power = acb(1)
-            for n in range(1, N+1):
-                power *= self.q[k, l]
-                trace[n, l+1] = scale*power/n
-                if outside:
-                    remainder[n, l+1] = -2*scale*power
-        return trace, remainder
+        self.tail_weights = tail_weights(self.q, self.caps, self.N)
 
     def _fit_matrix(self):
         """Real orthonormal coefficients, imposing the final-charge constraint."""
         matrix = arb_mat(self.count, self.count)
         root_pi = arb.pi().sqrt()
         for k in range(self.b):
-            trace, _ = self._kernels(k, self.fit_degree)
+            trace, _ = fourier_kernels(self.q[k], self.logarithms[k],
+                                       self.caps != k, self.fit_degree)
             for n in range(self.fit_degree+1):
                 rows = [(0, (2*arb.pi()).sqrt(), False)] if n == 0 else [
                     (2*n-1, 2*root_pi, False), (2*n, -2*root_pi, True),
@@ -123,39 +101,8 @@ class MFSFitter:
             "a": np.array([[coefficients[l+1, j] for j in range(dimension)]
                            for l in range(self.count)], dtype=object),
         }
-        charges = acb_mat(coefficients)
-        shape = (self.b, 2*self.N+1, dimension)
-        t, Rt = np.empty(shape, dtype=object), np.empty(shape, dtype=object)
-        for k in range(self.b):
-            trace, remainder = self._kernels(k, self.N)
-            for polynomial, values in ((t, trace*charges), (Rt, remainder*charges)):
-                for n in range(self.N+1):
-                    for j in range(dimension):
-                        value = values[n, j]
-                        polynomial[k, self.N+n, j] = value
-                        polynomial[k, self.N-n, j] = value.conjugate()
-        return field, {"Pi_N_t": t, "Pi_N_Rt": Rt, "q": self.q, "caps": self.caps}
-
-    def _tail_weights(self):
-        """Source-dependent factors in prop:I-Pi-t-bound, computed once."""
-        trace, remainder = arb_mat(self.b, self.count), arb_mat(self.b, self.count)
-        m, root_pi = self.N+1, arb.pi().sqrt()
-        for k in range(self.b):
-            for l in range(self.count):
-                rho = self.q[k, l].abs_upper()
-                z, power = rho*rho, rho**m
-                trace[k, l] = upper(power/(2*root_pi*m*(1-z).sqrt()))
-                if self.caps[l] != k:
-                    series = (1+m*m)/(1-z)+2*m*z/(1-z)**2+z*(1+z)/(1-z)**3
-                    remainder[k, l] = upper(power*series.sqrt()/root_pi)
-        return trace, remainder
+        return field, evaluate_mfs(field, self.q, self.logarithms, self.caps, self.N)
 
     def tail_bounds(self, field):
-        """prop:I-Pi-t-bound, using nonnegative charge norms and source weights.
-
-        The two matrix products are exactly the source sums in the proposition;
-        taking their Euclidean norms combines the boundary components.
-        """
-        strengths = arb_mat(self.count, 1, [norm(a) for a in field["a"]])
-        return {name: norm((matrix*strengths).entries())
-                for name, matrix in zip(("t_tail_L2", "Rt_tail_H1"), self.tail_weights)}
+        """prop:I-Pi-t-bound, reusing the source weights."""
+        return tail_bounds(field, self.tail_weights)

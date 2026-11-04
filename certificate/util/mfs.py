@@ -10,9 +10,9 @@ import json
 from pathlib import Path
 
 import numpy as np
-from flint import acb, arb
+from flint import acb, acb_mat, arb, arb_mat
 
-from .arithmetic import arb_array
+from .arithmetic import arb_array, norm, upper
 
 
 def mfs_from_data(data):
@@ -74,32 +74,72 @@ def source_fourier_factors(c0, s):
     return q, logarithms, caps
 
 
-def mfs_fourier_coefficients(c0, field, N):
-    """Return Pi_N t and Pi_N R_c0 t from prop:mfs-fourier-coefficients.
+def fourier_kernels(q, logarithms, outside, N):
+    """One boundary's positive modes from prop:mfs-fourier-coefficients.
 
-    The remainder is formed directly from outside-cap sources, including its
-    zero mode. Signed source contributions are summed before taking any norm.
+    Column zero multiplies the constant; the remaining columns multiply the
+    charges. The remainder uses only outside-cap sources, including mode zero.
     """
     assert N >= 0
-    q, logarithms, caps = source_fourier_factors(c0, field["s"])
-    t = np.full((len(c0["r"]), 2*N+1, len(field["a0"])), acb(0), dtype=object)
-    Rt = np.full(t.shape, acb(0), dtype=object)
+    trace, remainder = acb_mat(N+1, len(q)+1), acb_mat(N+1, len(q)+1)
     scale = 1/(4*arb.pi())
-    for k in range(len(t)):
-        outside = np.flatnonzero(caps != k)
-        for j in range(len(field["a0"])):
-            t[k, N, j] = acb(field["a0"][j] - scale*sum(
-                (a[j]*logarithms[k, l] for l, a in enumerate(field["a"])), arb(0)))
-            Rt[k, N, j] = acb(-2*scale*sum((field["a"][l, j] for l in outside), arb(0)))
-        powers = [acb(1) for _ in field["s"]]
+    trace[0, 0] = 1
+    for l, ratio in enumerate(q):
+        trace[0, l+1] = -scale*logarithms[l]
+        if outside[l]:
+            remainder[0, l+1] = -2*scale
+        power = acb(1)
         for n in range(1, N+1):
-            powers = [power*ratio for power, ratio in zip(powers, q[k])]
-            for j in range(len(field["a0"])):
-                t[k, N+n, j] = scale*sum(
-                    (a[j]*power for a, power in zip(field["a"], powers)), acb(0))/n
-                Rt[k, N+n, j] = -2*scale*sum(
-                    (field["a"][l, j]*powers[l] for l in outside), acb(0))
-                t[k, N-n, j] = t[k, N+n, j].conjugate()
-                Rt[k, N-n, j] = Rt[k, N+n, j].conjugate()
+            power *= ratio
+            trace[n, l+1] = scale*power/n
+            if outside[l]:
+                remainder[n, l+1] = -2*scale*power
+    return trace, remainder
+
+
+def evaluate_mfs(field, q, logarithms, caps, N):
+    """Sum signed charges with one boundary's kernels in memory at a time."""
+    assert N >= 0
+    coefficients = acb_mat(np.vstack((field["a0"], field["a"])).tolist())
+    shape = (len(q), 2*N+1, len(field["a0"]))
+    t, Rt = np.empty(shape, dtype=object), np.empty(shape, dtype=object)
+    for k in range(len(q)):
+        trace, remainder = fourier_kernels(q[k], logarithms[k], caps != k, N)
+        for polynomial, values in ((t, trace*coefficients), (Rt, remainder*coefficients)):
+            for n in range(N+1):
+                for j in range(shape[2]):
+                    polynomial[k, N+n, j] = values[n, j]
+                    polynomial[k, N-n, j] = values[n, j].conjugate()
     assert all(z.is_finite() for z in t.flat) and all(z.is_finite() for z in Rt.flat)
     return {"Pi_N_t": t, "Pi_N_Rt": Rt, "q": q, "caps": caps}
+
+
+def mfs_fourier_coefficients(c0, field, N):
+    """Enclose the frozen field's trace and remainder through mode N."""
+    q, logarithms, caps = source_fourier_factors(c0, field["s"])
+    return evaluate_mfs(field, q, logarithms, caps, N)
+
+
+def tail_weights(q, caps, N):
+    """Source-dependent factors in prop:I-Pi-t-bound."""
+    assert N >= 0 and q.shape[1] == len(caps)
+    trace, remainder = arb_mat(*q.shape), arb_mat(*q.shape)
+    m, root_pi = N+1, arb.pi().sqrt()
+    for k, row in enumerate(q):
+        for l, ratio in enumerate(row):
+            assert ratio.is_finite()
+            rho = ratio.abs_upper()
+            assert rho < 1
+            z, power = rho*rho, rho**m
+            trace[k, l] = upper(power/(2*root_pi*m*(1-z).sqrt()))
+            if caps[l] != k:
+                series = (1+m*m)/(1-z)+2*m*z/(1-z)**2+z*(1+z)/(1-z)**3
+                remainder[k, l] = upper(power*series.sqrt()/root_pi)
+    return trace, remainder
+
+
+def tail_bounds(field, weights):
+    """Sum nonnegative charge norms, then square-sum the boundary bounds."""
+    strengths = arb_mat(len(field["a"]), 1, [norm(a) for a in field["a"]])
+    return {name: norm((matrix*strengths).entries())
+            for name, matrix in zip(("t_tail_L2", "Rt_tail_H1"), weights)}
