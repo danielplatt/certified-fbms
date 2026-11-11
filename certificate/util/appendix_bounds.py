@@ -56,14 +56,36 @@ def collar_bound(c0, omega, r_star=0):
 
 
 def boundary_normalization_bounds(gamma0_H2, Gamma_H2, r):
-    """prop:boundary-normalization on ||v||_H2 <= r.
+    """Bound the normalised boundary and its derivative for ||v||_H2 <= r.
 
-    The returned slope bounds BOTH ||gamma_v-gamma0||_H2 and
-    ||D_v gamma_v-Gamma||_H2 divided by ||v||_H2. Their sum satisfies the
-    same bound, but keeping the two individual bounds simplifies the blocks.
-    The reciprocal multipliers for p=1,3/2,2 have norm at most two; their
-    differences from one have multiplier norm <= reciprocal_slope*||v||_H2
-    on H1 and H2. H2 matrix norms are Frobenius norms.
+    Write gamma_v = (gamma0 + Gamma*v)/sqrt(1+|v|^2), where gamma0 has
+    unit length and the columns of Gamma are orthonormal and perpendicular
+    to gamma0.
+    D_v gamma_v denotes the pointwise 3-by-2 derivative matrix; H2 norms
+    of matrix-valued functions use the Frobenius matrix norm.
+
+    Args:
+        gamma0_H2: Scalar Arb upper bound for ||gamma0||_H2.
+        Gamma_H2: Scalar Arb upper bound for ||Gamma||_H2.
+        r: Scalar Arb radius of the perturbation ball, satisfying
+            r >= 0 and 8*c_infinity*r <= 1.
+
+    Returns:
+        A dictionary of scalar Arb upper endpoints, uniform on the ball:
+        c_infinity: Upper bound for the H1-to-Linfinity embedding constant
+            1/sqrt(2*tanh(pi)).
+        product_constant: Constant in ||f*g||_Hj <= product_constant
+            * ||f||_H2 * ||g||_Hj, for j=1,2.
+        normalization_slope: Coefficient in
+            ||gamma_v-gamma0||_H2 + ||D_v gamma_v-Gamma||_H2
+            <= normalization_slope * ||v||_H2.
+        reciprocal_slope: Multiplication by (1+|v|^2)^(-p)-1 has operator
+            norm at most reciprocal_slope * ||v||_H2 on Hj, for p=1,3/2,2
+            and j=1,2. Multiplication by (1+|v|^2)^(-p) has norm at most 2.
+        gamma_H2: Upper bound for ||gamma_v||_H2.
+        D_v_gamma_H2: Upper bound for ||D_v gamma_v||_H2.
+
+    See prop:boundary-normalization.
     """
     c_infinity = (1/(2*arb.pi().tanh())).sqrt()
     assert r >= 0 and 8*c_infinity*r <= 1

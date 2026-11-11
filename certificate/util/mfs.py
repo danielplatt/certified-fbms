@@ -1,4 +1,4 @@
-"""Point-log MFS fields and the explicit Fourier estimates in the appendix.
+"""MFS fields and explicit Fourier estimates.
 
 Source seeds and coefficients are exact decimal data. Sources are their exact
 normalizations; the final charge is defined as minus the sum of the free
@@ -16,7 +16,26 @@ from .arithmetic import arb_array, norm, upper
 
 
 def mfs_from_data(data):
-    """Construct the exact field in eqn:mfs-field from its three JSON arrays."""
+    """Construct an MFS field from saved source vectors and coefficients.
+
+    Args:
+        data: Dictionary containing three arrays of exact decimal strings:
+            source_seeds: Nonzero source vectors, shape (n_sources, 3),
+                with n_sources >= 2.
+            constant: Constant term, shape (dimension,), where dimension
+                is the number of components of the field.
+            free_charges: Charges of the first n_sources-1 sources,
+                shape (n_sources-1, dimension).
+
+    Returns:
+        A dictionary of NumPy arrays with Arb entries enclosing the field data:
+        s: Source vectors normalised to unit length, shape (n_sources, 3).
+        a0: The supplied constant term, shape (dimension,).
+        a: All charges, shape (n_sources, dimension). The final charge is
+            minus the sum of the free charges, so the exact total charge is zero.
+
+    See eqn:mfs-field.
+    """
     s = arb_array(data["source_seeds"])
     a0 = arb_array(data["constant"])
     free = arb_array(data["free_charges"])
@@ -29,15 +48,12 @@ def mfs_from_data(data):
 
 
 def load_mfs(path):
-    """Read a frozen trial; placement is checked against the current domain."""
+    """Read a frozen trial."""
     return mfs_from_data(json.loads(Path(path).read_text()))
 
 
 def verify_source_placement(c0, s):
     """Return the containing cap for every source, proving strict membership.
-
-    The domain caps are disjoint. Successful evaluation on their boundaries
-    alone would not establish the harmonicity required by the DtN estimate.
     """
     assert s.ndim == 2 and s.shape[1] == 3
     caps = []
@@ -50,7 +66,8 @@ def verify_source_placement(c0, s):
 
 
 def source_fourier_factors(c0, s):
-    """Compute q and the logarithmic constant factors in eqn:mfs-fourier-ratios.
+    """Compute q from eqn:mfs-fourier-ratios and the logarithmic constant factors
+    from \hat{\tilde{f}} in prop:mfs-fourier-coefficients.
 
     Inputs are exact normalized sources, as constructed by mfs_from_data.
     Strict cap membership determines the sign of p_k.s_l-cos(r_k).
@@ -75,10 +92,28 @@ def source_fourier_factors(c0, s):
 
 
 def fourier_kernels(q, logarithms, outside, N):
-    """One boundary's positive modes from prop:mfs-fourier-coefficients.
+    """Construct Fourier coefficient matrices for one boundary circle.
 
-    Column zero multiplies the constant; the remaining columns multiply the
-    charges. The remainder uses only outside-cap sources, including mode zero.
+    Args:
+        q: Acb ratios for this circle, shape (n_sources,).
+        logarithms: Arb logarithmic factors for its zero Fourier coefficient,
+            shape (n_sources,).
+        outside: Boolean array, shape (n_sources,), true for sources outside
+            this circle's cap.
+        N: Largest Fourier mode to compute, a non-negative integer.
+
+    Returns:
+        Tuple (trace, remainder) of acb_mat matrices, each of shape
+        (N+1, n_sources+1). Rows correspond to modes 0,...,N; columns multiply
+        the constant term a0 followed by the source charges.
+        For a field with zero total charge, multiplying these matrices by
+        the coefficient matrix of shape (n_sources+1, dimension) encloses
+        the Fourier coefficients of its trace t and of (Lambda_c-D)t,
+        respectively. Here Lambda_c is the rescaled DtN operator and D
+        multiplies mode n by |n|. The remainder are the finitely many Fourier
+        coefficients of this difference, not an infinite Fourier tail.
+
+    See prop:mfs-fourier-coefficients.
     """
     assert N >= 0
     trace, remainder = acb_mat(N+1, len(q)+1), acb_mat(N+1, len(q)+1)
@@ -98,7 +133,30 @@ def fourier_kernels(q, logarithms, outside, N):
 
 
 def evaluate_mfs(field, q, logarithms, caps, N):
-    """Sum signed charges with one boundary's kernels in memory at a time."""
+    """Enclose Fourier coefficients of an MFS trace and its DtN remainder.
+
+    Process one boundary's Fourier coefficient matrices at a time.
+
+    Args:
+        field: Dictionary with Arb arrays a0, the constant term of shape
+            (dimension,), and a, the charges of shape (n_sources, dimension).
+            The underlying exact charges must sum to zero.
+        q: Acb ratios, shape (n_caps, n_sources), from source_fourier_factors.
+        logarithms: Arb logarithmic factors for the zero Fourier coefficients,
+            shape (n_caps, n_sources), from source_fourier_factors.
+        caps: Integer array of shape (n_sources,), giving the zero-based
+            index of the containing cap for each source.
+        N: Largest Fourier mode to compute, a non-negative integer.
+
+    Returns:
+        A dictionary containing Pi_N_t and Pi_N_Rt, NumPy arrays with Acb
+        entries and shape (n_caps, 2*N+1, dimension). Their axes are
+        (circle, mode, component), with modes ordered -N,...,N. They enclose
+        the Fourier coefficients of the trace t and of (Lambda_c-D)t,
+        respectively, where Lambda_c is the rescaled DtN operator and D
+        multiplies mode n by |n|. Negative modes are obtained by conjugation.
+        The dictionary also contains the input arrays q and caps unchanged.
+    """
     assert N >= 0
     coefficients = acb_mat(np.vstack((field["a0"], field["a"])).tolist())
     shape = (len(q), 2*N+1, len(field["a0"]))
@@ -115,13 +173,35 @@ def evaluate_mfs(field, q, logarithms, caps, N):
 
 
 def mfs_fourier_coefficients(c0, field, N):
-    """Enclose the frozen field's trace and remainder through mode N."""
+    """Enclose the frozen field's trace and remainder up to mode N."""
     q, logarithms, caps = source_fourier_factors(c0, field["s"])
     return evaluate_mfs(field, q, logarithms, caps, N)
 
 
 def tail_weights(q, caps, N):
-    """Source-dependent factors in prop:I-Pi-t-bound."""
+    """Compute weights for norm bounds on the infinite Fourier tails |n| > N.
+
+    Args:
+        q: Acb ratios from source_fourier_factors, shape (n_caps, n_sources).
+        caps: Integer array from source_fourier_factors, shape (n_sources,),
+            giving the zero-based containing-cap index of each source.
+        N: Largest retained Fourier mode, a non-negative integer.
+
+    Returns:
+        Tuple (trace, remainder) of non-negative arb_mat weights, each of
+        shape (n_caps, n_sources). For an MFS field with zero total charge
+        and boundary trace t, these give bounds for the L2 tail of t and
+        the H1 tail of (Lambda_c-D)t, respectively. Here Lambda_c is the
+        rescaled DtN operator and D multiplies mode n by |n|. Both tails
+        include all positive and negative modes with |n| > N.
+        Entry (k, l) multiplies the Euclidean norm of source l's charge in
+        the bound for circle k. Remainder weights vanish for sources inside
+        cap k. Pass these weights to tail_bounds to combine the source
+        contributions into global bounds for a field. The weights can be
+        reused for different charges with the same q, caps and N.
+
+    See prop:I-Pi-t-bound.
+    """
     assert N >= 0 and q.shape[1] == len(caps)
     trace, remainder = arb_mat(*q.shape), arb_mat(*q.shape)
     m, root_pi = N+1, arb.pi().sqrt()
@@ -139,7 +219,28 @@ def tail_weights(q, caps, N):
 
 
 def tail_bounds(field, weights):
-    """Sum nonnegative charge norms, then square-sum the boundary bounds."""
+    """Bound infinite Fourier tails by combining source weights and charge norms.
+
+    Sum the weighted Euclidean charge norms over sources, then take the
+    Euclidean norm of the resulting bounds across boundary circles.
+
+    Args:
+        field: MFS dictionary with an Arb charge array a of shape
+            (n_sources, dimension). The underlying exact charges must sum
+            to zero.
+        weights: Tuple (trace, remainder) returned by tail_weights for the
+            same domain, source positions and source ordering. Both are
+            arb_mat matrices of shape (n_caps, n_sources); their cutoff N
+            determines the omitted modes |n| > N.
+
+    Returns:
+        A dictionary of scalar Arb upper bounds:
+        t_tail_L2: L2 norm bound for the infinite tail of the boundary trace t.
+        Rt_tail_H1: H1 norm bound for the infinite tail of (Lambda_c-D)t,
+            where Lambda_c is the rescaled DtN operator and D multiplies
+            mode n by |n|.
+        Both bounds include all modes |n| > N and all boundary circles.
+    """
     strengths = arb_mat(len(field["a"]), 1, [norm(a) for a in field["a"]])
     return {name: norm((matrix*strengths).entries())
             for name, matrix in zip(("t_tail_L2", "Rt_tail_H1"), weights)}

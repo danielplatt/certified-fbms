@@ -18,8 +18,9 @@ def degree(f):
 
 
 def from_real_coefficients(real):
-    """Convert coefficients in 1/sqrt(2*pi), cos(n theta)/sqrt(pi),
-    sin(n theta)/sqrt(pi), ordered constant, cosine 1, sine 1, ... .
+    """Convert coefficients from the real orthonormal basis
+    1/sqrt(2*pi), cos(n*theta)/sqrt(pi), sin(n*theta)/sqrt(pi),
+    to the complex basis exp(i*n*theta)
     """
     real = np.asarray(real, dtype=object)
     N = degree(real)
@@ -54,7 +55,7 @@ def truncate(f, N):
 
 
 def add(*polynomials):
-    """Add polynomials after aligning their signed modes."""
+    """Pad polynomials to their maximum degree and add."""
     N = max(degree(f) for f in polynomials)
     return sum((pad(f, N) for f in polynomials))
 
@@ -161,8 +162,9 @@ def coefficient_l1(f):
 def evaluate(f, theta):
     """Enclose real values on an Arb theta interval, returning shape (b, ...).
 
-    Use f_0 + 2*Re(sum_{n>0} f_n exp(i*n*theta)); inputs must enclose
-    conjugate-symmetric coefficients of a real-valued polynomial.
+    The method uses f_0 + 2Re(sum_{n>0} f_n exp(in*theta)) for evaluation; 
+    because of this, inputs are assumed as enclosing conjugate-symmetric 
+    coefficients of a real-valued polynomial, though this is not verified here.
     """
     assert theta.is_finite()
     N = degree(f)

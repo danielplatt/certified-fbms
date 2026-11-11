@@ -16,7 +16,7 @@ def bound(filename, name):
 
 
 def contraction_bounds(epsilon, q, r, K):
-    """For x -> -L^-1(F(0)+N(x)), K already includes r; there is no 1/2."""
+    """For x -> -L^-1(F(0)+N(x)), K already includes r."""
     return {"contraction_factor": upper(q*K),
             "image_radius": upper(q*(epsilon+K*r))}
 

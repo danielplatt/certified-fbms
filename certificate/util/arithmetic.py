@@ -1,4 +1,4 @@
-"""Arb enclosures, vector arithmetic, and exact dyadic endpoint export."""
+"""Arb enclosures, vector arithmetic, and exact export of numbers of the from integer*2^(integer)."""
 
 import numpy as np
 from flint import acb, arb
@@ -38,7 +38,8 @@ def arb_array(values):
 
 
 def record(x):
-    """Export exact dyadic endpoints; the decimal display is not an endpoint."""
+    """Export exact "dyadic" endpoints of the from integer*2^(integer); 
+    the decimal display is not an endpoint."""
     assert x.is_finite()
     low, high = x.lower().man_exp(), x.upper().man_exp()
     return {"lower_dyadic": [str(low[0]), int(low[1])],

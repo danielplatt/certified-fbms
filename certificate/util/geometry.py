@@ -15,10 +15,20 @@ def _normalize(v):
 
 
 def candidate_geometry(points, r, frames):
-    """Define c0 by normalizing the saved centre and first-frame seeds.
+    """Process configuration data and provide what's elsewhere in code called c0.
 
-    The first frame is projected onto the centre's tangent plane before
-    normalization; the second is centre cross first frame. Radii are unchanged.
+    Args:
+        points: Arb centre vectors, shape (b, 3), for b spherical caps.
+        r: Arb angular radii in radians, shape (b,).
+        frames: Arb frame vectors, shape (b, 2, 3). Only the first vector
+            of each pair is used.
+
+    Returns:
+        A dictionary of Arb arrays enclosing the exact geometry:
+        p contains the centre vectors divided by their norm; r contains the unchanged radii;
+        e1 contains the normalised tangent projections of the first frame
+        vectors; e2 contains p cross e1. The vector arrays have shape (b, 3),
+        and r has shape (b,).
     """
     points, r, frames = (np.asarray(values, dtype=object)
                          for values in (points, r, frames))
@@ -66,7 +76,8 @@ def mobius_transversality_bound(zeta):
 
 
 def configuration_velocities(c0, free_coordinates):
-    """Return alpha, beta and ||(alpha,beta)||_infinity / sin(r).
+    """Return alpha, beta and ||(alpha,beta)||_infinity / sin(r) for each
+    free configuration coordinate
 
     eqn:normal-velocity-fourier and eqn:tangential-velocity-fourier, at c0:
       3*k:   alpha = -cos(theta), beta = -cos(r_k) sin(theta);
@@ -105,13 +116,29 @@ def scaled_configuration_velocities(c0, free_coordinates):
 
     The centre chart is (p+a*e1+b*e2)/sqrt(1+a^2+b^2), the radius chart is
     2*atan(exp(s)*tan(r/2)), and frames follow the shortest spherical rotation.
-    Arrays have axes (direction,circle,mode); derivatives have axes
-    (velocity direction,differentiating direction,circle,mode). Modes are -1,0,1.
 
     In this chart the moving-frame components of p_a,p_b have zero first
     derivatives at 0. The frame spin is <(e1)_a,e2>=b/2+O(a^2+b^2) and
     <(e1)_b,e2>=-a/2+O(a^2+b^2). These give the constant mixed derivatives
     of tilde_beta; its remaining derivatives come from cot(r) and csc(r).
+
+    Args:
+        c0: Dictionary from candidate_geometry. The arrays p, e1 and e2
+            have shape (n_caps, 3); angular radii r have shape (n_caps,).
+        free_coordinates: Ordered sequence of n_free coordinate indices.
+            For cap k, indices 3*k and 3*k+1 specify the two centre
+            coordinates, and 3*k+2 specifies the logarithmic radius.
+
+    Returns:
+        Tuple (alpha, beta, dalpha, dbeta) of NumPy arrays with Acb entries.
+        alpha and beta have shape (n_free, n_caps, 3), with axes
+        (velocity direction, circle, mode). They enclose the Fourier
+        coefficients of the normal and tangential velocities divided by
+        sin(r) on each circle.
+        dalpha and dbeta have shape (n_free, n_free, n_caps, 3), with axes
+        (velocity direction, differentiating direction, circle, mode).
+        Thus dalpha[i, j] differentiates alpha[i] in free direction j at c0.
+        Both direction axes follow free_coordinates; modes are ordered -1,0,1.
     """
     alpha, beta, _ = configuration_velocities(c0, free_coordinates)
     for k, r in enumerate(c0["r"]):
