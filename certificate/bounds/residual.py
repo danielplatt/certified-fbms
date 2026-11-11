@@ -1,11 +1,9 @@
 """Compute the residual bound in the manuscript's unscaled Y norm.
 
-The coefficient convention and exact candidate definition are in ../README.md.
 All approximation errors below are norm ceilings; z retains its signed Arb
 enclosures until the final square sum.
 
-Appendix labels refer to overleaf/2026-10-23-fourier-estimates.tex. Residual
-proof labels refer to the revised proof supplied for this implementation.
+References are manuscript labels.
 """
 
 import json
@@ -28,22 +26,22 @@ from certificate.util.mfs import load_mfs, mfs_fourier_coefficients
 
 
 def compute_residual(c0, P, free_coordinates, field, settings):
-    """The residual proof, using the appendix estimates at each indicated step."""
+    """The residual proof, using the manuscript estimates at each indicated step."""
     M, N = fourier.degree(P), settings["N"]
     assert N >= M
 
-    # lemma:collar-estimate; prop:normalization-trace-errors.
+    # cor:decoupled-explicit-bounds; lem:normalization-trace-errors.
     collar = collar_bound(c0, arb(settings["omega"]))
     C_R = collar["C_R"]
     normalization = normalization_errors(P)
     gamma0_minus_P_H2 = normalization["gamma0_minus_P_H2"]
     gamma0_prime_minus_P_prime_L2 = normalization["gamma0_minus_P_derivative_L2"][1]
 
-    # prop:mfs-fourier-coefficients; prop:I-Pi-t-bound.
+    # prop:mfs-fourier-coefficients; prop:mfs-truncation-bounds.
     mfs = mfs_fourier_coefficients(c0, field, N)
     tails = mfs_tail_bounds(field, mfs["q"], mfs["caps"], N)
 
-    # prop:DtN-error and eqn:DtN-approximation. Keep all three terms visible.
+    # prop:DtN-error. Keep all three terms visible.
     dtn = dtn_approximation(P, gamma0_minus_P_H2, C_R, mfs, tails)
     h_hat = dtn["h_hat"]
     Lambda_gamma0_minus_h_hat_H1 = dtn["error_H1"]
