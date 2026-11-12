@@ -70,24 +70,24 @@ class MFSFitter:
                         matrix[row, l+1] = scale*part(trace[n, l+1]-trace[n, self.count])
         return matrix
 
-    def fit(self, Q):
-        """Return (field, mfs) for one input Q, shaped (circle, mode, component).
+    def fit(self, phi):
+        """Return (field, mfs) for one input phi, shaped (circle, mode, component).
 
         The complete inverse is applied to this input's right-hand sides.
         Constants and free charges are frozen at their exact dyadic midpoints.
         All Fourier modes through N are then enclosed by interval arithmetic.
         """
-        M, dimension = fourier.degree(Q), Q.shape[2]
+        M, dimension = fourier.degree(phi), phi.shape[2]
         assert M <= self.N
         rhs = arb_mat(self.count, dimension)
         root_pi = arb.pi().sqrt()
         for k in range(self.b):
             row = k*(2*self.fit_degree+1)
             for j in range(dimension):
-                rhs[row, j] = (2*arb.pi()).sqrt()*Q[k, M, j].real
+                rhs[row, j] = (2*arb.pi()).sqrt()*phi[k, M, j].real
                 for n in range(1, min(M, self.fit_degree)+1):
-                    rhs[row+2*n-1, j] = 2*root_pi*Q[k, M+n, j].real
-                    rhs[row+2*n, j] = -2*root_pi*Q[k, M+n, j].imag
+                    rhs[row+2*n-1, j] = 2*root_pi*phi[k, M+n, j].real
+                    rhs[row+2*n, j] = -2*root_pi*phi[k, M+n, j].imag
         solution = self.inverse*rhs
         coefficients = arb_mat(self.count+1, dimension)
         for j in range(dimension):
@@ -104,5 +104,5 @@ class MFSFitter:
         return field, evaluate_mfs(field, self.q, self.logarithms, self.caps, self.N)
 
     def tail_bounds(self, field):
-        """prop:I-Pi-t-bound, reusing the source weights."""
+        """prop:mfs-truncation-bounds, reusing the source weights."""
         return tail_bounds(field, self.tail_weights)

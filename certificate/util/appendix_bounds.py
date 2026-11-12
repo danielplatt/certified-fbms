@@ -40,11 +40,11 @@ def collar_bound(c0, omega, r_star=0):
             shape (b,).
         minimum_cap_gap: Positive Arb lower bound for the angular separation
             of the enlarged caps throughout the ball; None for one cap.
-        C_R: Scalar Arb upper bound for ||Lambda_c-D||_(L2->H1).
-        C_R3: Scalar Arb upper bound for ||Lambda_c-D||_(L2->H3).
-        R_L2_to_L2: Scalar Arb upper bound for ||Lambda_c-D||_(L2->L2).
-        R_L2_to_H2: Scalar Arb upper bound for ||Lambda_c-D||_(L2->H2).
-        Here Lambda_c is the rescaled DtN operator and D multiplies mode n
+        C_1: Scalar Arb upper bound for ||Lambda_c-Lambda_dec||_(L2->H1).
+        C_3: Scalar Arb upper bound for ||Lambda_c-Lambda_dec||_(L2->H3).
+        C_0: Scalar Arb upper bound for ||Lambda_c-Lambda_dec||_(L2->L2).
+        C_2: Scalar Arb upper bound for ||Lambda_c-Lambda_dec||_(L2->H2).
+        Here Lambda_c is the rescaled DtN operator and Lambda_dec multiplies mode n
         by |n|. All operator bounds use omega and are uniform on the ball.
 
     See lem:decoupled-collar, cor:decoupled-explicit-bounds and
@@ -68,15 +68,15 @@ def collar_bound(c0, omega, r_star=0):
             gap = distance - R[k] - R[l] - 2*r_star.atan()
             assert gap.is_finite() and gap > 0
             gaps.append(gap.lower())
-    C_R = upper((1 + 4 / (arb(2).exp() * omega**2)).sqrt() / omega)
-    R_L2_to_H2 = upper((1 + 8 / (arb(2).exp() * omega**2)
+    C_1 = upper((1 + 4 / (arb(2).exp() * omega**2)).sqrt() / omega)
+    C_2 = upper((1 + 8 / (arb(2).exp() * omega**2)
                        + 256 / (arb(4).exp() * omega**4)).sqrt() / omega)
-    C_R3 = upper((1 + 12 / (arb(2).exp() * omega**2)
+    C_3 = upper((1 + 12 / (arb(2).exp() * omega**2)
                  + 768 / (arb(4).exp() * omega**4)
                  + 46656 / (arb(6).exp() * omega**6)).sqrt() / omega)
-    return {"omega": omega, "r_star": r_star, "R": R, "C_R": C_R,
-            "C_R3": C_R3,
-            "R_L2_to_L2": upper(1 / omega), "R_L2_to_H2": R_L2_to_H2,
+    return {"omega": omega, "r_star": r_star, "R": R, "C_1": C_1,
+            "C_3": C_3,
+            "C_0": upper(1 / omega), "C_2": C_2,
             "minimum_cap_gap": min(gaps, default=None)}
 
 
@@ -136,7 +136,7 @@ def dtn_difference_bounds(C_c, collar):
             parameter directions. Scaling divides each velocity by sin(r_k),
             where r_k is circle k's angular radius.
         collar: Dictionary from collar_bound for the same parameter ball,
-            supplying C_R and C_R3.
+            supplying C_1 and C_3.
 
     Returns:
         A dictionary of scalar Arb upper endpoints. All operator norms
@@ -151,20 +151,21 @@ def dtn_difference_bounds(C_c, collar):
 
     See prop:DtN-differences.
     """
-    C_R3 = collar["C_R3"]
-    C_Lambda = upper(6*C_c*C_R3*(2+C_R3))
-    return {"Lambda_H2_to_H1": upper(1+collar["C_R"]),
+    C_3 = collar["C_3"]
+    C_Lambda = upper(6*C_c*C_3*(2+C_3))
+    return {"Lambda_H2_to_H1": upper(1+collar["C_1"]),
             "C_Lambda": C_Lambda,
             "dLambda_difference_slope": upper(
-                C_Lambda*(1+12*C_c*(1+C_R3)))}
+                C_Lambda*(1+12*C_c*(1+C_3)))}
 
 
 def mfs_tail_bounds(field, q, caps, N):
     """Bound the infinite Fourier tails of an MFS trace and its DtN remainder.
 
-    Write t for the field's boundary trace and R=Lambda_c-D, where Lambda_c
-    is the rescaled DtN operator and D multiplies mode n by |n|. Both tails
-    include all modes |n| > N.
+    Write f_tilde for the field's boundary trace and
+    DtN_difference=Lambda_c-Lambda_dec, where Lambda_c is the rescaled DtN
+    operator and Lambda_dec multiplies mode n by |n|. Both tails include
+    all modes |n| > N.
 
     Args:
         field: MFS dictionary with an Arb charge array a of shape
@@ -178,8 +179,9 @@ def mfs_tail_bounds(field, q, caps, N):
 
     Returns:
         A dictionary of scalar Arb upper endpoints, over all b circles:
-        t_tail_L2: Bound for the L2 norm of the infinite tail of t.
-        Rt_tail_H1: Bound for the H1 norm of the infinite tail of Rt.
+        f_tilde_tail_L2: Bound for the L2 norm of the infinite tail of f_tilde.
+        DtN_difference_f_tilde_tail_H1: Bound for the H1 norm of the
+            infinite tail of DtN_difference f_tilde.
 
     See prop:mfs-truncation-bounds.
     """
@@ -235,73 +237,80 @@ def normalization_errors(P):
     }
 
 
-def trace_mismatch(Q, mfs, tails):
-    """Bound the L2 mismatch between a Fourier polynomial Q and an MFS trace t.
+def trace_mismatch(phi, mfs, tails):
+    """Bound the L2 mismatch between a polynomial phi and an MFS trace f_tilde.
 
     Pi_N retains modes |n| <= N.
 
     Args:
-        Q: NumPy object array of Acb coefficients, shape
+        phi: NumPy object array of Acb coefficients, shape
             (b, 2*M+1, dimension), in signed modes -M,...,M.
-        mfs: Dictionary containing Pi_N_t, an Acb coefficient array of shape
-            (b, 2*N+1, dimension) enclosing the trace modes -N,...,N.
+        mfs: Dictionary containing Pi_N_f_tilde, an Acb coefficient array
+            of shape (b, 2*N+1, dimension) enclosing trace modes -N,...,N.
             Both arrays must represent real-valued functions, with M <= N.
-        tails: Dictionary containing the scalar Arb upper bound t_tail_L2
+        tails: Dictionary containing the scalar Arb upper bound f_tilde_tail_L2
             for the same trace's omitted modes |n| > N.
 
     Returns:
         A dictionary of scalar Arb upper endpoints, over all b circles:
-        Q_minus_Pi_N_t_L2: Bound for ||Q-Pi_N t||_L2.
-        Q_minus_t_L2: Bound for ||Q-t||_L2, including the infinite tail.
+        phi_minus_Pi_N_f_tilde_L2: Bound for ||phi-Pi_N f_tilde||_L2.
+        phi_minus_f_tilde_L2: Bound for ||phi-f_tilde||_L2, including the
+            infinite tail.
 
     See prop:mfs-truncation-bounds.
     """
-    N = fourier.degree(mfs["Pi_N_t"])
-    assert N >= fourier.degree(Q)
-    finite = fourier.Hs_norm(fourier.pad(Q, N) - mfs["Pi_N_t"])
-    return {"Q_minus_Pi_N_t_L2": finite,
-            "Q_minus_t_L2": norm([finite, tails["t_tail_L2"]])}
+    N = fourier.degree(mfs["Pi_N_f_tilde"])
+    assert N >= fourier.degree(phi)
+    finite = fourier.Hs_norm(fourier.pad(phi, N) - mfs["Pi_N_f_tilde"])
+    return {"phi_minus_Pi_N_f_tilde_L2": finite,
+            "phi_minus_f_tilde_L2": norm([finite, tails["f_tilde_tail_L2"]])}
 
 
-def dtn_approximation(Q, f_minus_Q_H2, C_R, mfs, tails):
+def dtn_approximation(phi, f_minus_phi_H2, C_1, mfs, tails):
     """Approximate the rescaled DtN action on a boundary function f.
 
-    Write R=Lambda_c-D, where Lambda_c is the rescaled DtN operator and D
-    multiplies mode n by |n|. For the MFS trace t, form
-    h_hat = DQ + Pi_N Rt, with Pi_N retaining modes |n| <= N.
+    Write DtN_difference=Lambda_c-Lambda_dec, where Lambda_c is the rescaled
+    DtN operator and Lambda_dec multiplies mode n by |n|. For the MFS trace
+    f_tilde, form h_tilde = Lambda_dec phi + Pi_N DtN_difference f_tilde,
+    with Pi_N retaining modes |n| <= N.
 
     Args:
-        Q: NumPy object array of Acb coefficients of a real-valued polynomial,
+        phi: NumPy object array of Acb coefficients of a real-valued polynomial,
             shape (b, 2*M+1, dimension), in signed modes -M,...,M.
-        f_minus_Q_H2: Scalar Arb upper bound for ||f-Q||_H2, supplied
+        f_minus_phi_H2: Scalar Arb upper bound for ||f-phi||_H2, supplied
             and justified by the caller.
-        C_R: Scalar Arb upper bound for ||R||_(L2->H1).
-        mfs: Dictionary containing Pi_N_t and Pi_N_Rt, Acb coefficient
-            arrays of shape (b, 2*N+1, dimension), with M <= N.
-            They must enclose modes -N,...,N of the same trace t and Rt.
-        tails: Dictionary containing scalar Arb upper bounds t_tail_L2 and
-            Rt_tail_H1 for the same field, domain and cutoff N.
+        C_1: Scalar Arb upper bound for ||Lambda_c-Lambda_dec||_(L2->H1).
+        mfs: Dictionary containing Pi_N_f_tilde and
+            Pi_N_DtN_difference_f_tilde, Acb coefficient arrays of shape
+            (b, 2*N+1, dimension), with M <= N. They must enclose modes
+            -N,...,N of the same trace f_tilde and DtN_difference f_tilde.
+        tails: Dictionary containing scalar Arb upper bounds
+            f_tilde_tail_L2 and DtN_difference_f_tilde_tail_H1 for the same
+            field, domain and cutoff N.
 
     Returns:
         A dictionary containing:
-        h_hat: Acb coefficient array, shape (b, 2*N+1, dimension),
+        h_tilde: Acb coefficient array, shape (b, 2*N+1, dimension),
             enclosing the approximating polynomial in modes -N,...,N.
-        Q_minus_Pi_N_t_L2: Scalar Arb upper bound for ||Q-Pi_N t||_L2.
-        Q_minus_t_L2: Scalar Arb upper bound for ||Q-t||_L2.
-        input_error_H1: Scalar Arb upper bound for ||Lambda_c(f-Q)||_H1.
-        trace_error_H1: Scalar Arb upper bound for ||R(Q-t)||_H1.
-        tail_error_H1: The supplied Rt_tail_H1 bound.
-        error_H1: Scalar Arb upper bound for ||Lambda_c f-h_hat||_H1.
+        phi_minus_Pi_N_f_tilde_L2: Scalar Arb upper bound for
+            ||phi-Pi_N f_tilde||_L2.
+        phi_minus_f_tilde_L2: Scalar Arb upper bound for ||phi-f_tilde||_L2.
+        input_error_H1: Scalar Arb upper bound for ||Lambda_c(f-phi)||_H1.
+        trace_error_H1: Scalar Arb upper bound for
+            ||(Lambda_c-Lambda_dec)(phi-f_tilde)||_H1.
+        tail_error_H1: The supplied DtN_difference_f_tilde_tail_H1 bound.
+        error_H1: Scalar Arb upper bound for ||Lambda_c f-h_tilde||_H1.
 
     See prop:DtN-error.
     """
-    N = fourier.degree(mfs["Pi_N_Rt"])
-    mismatch = trace_mismatch(Q, mfs, tails)
-    input_error = upper((1 + C_R) * f_minus_Q_H2)
-    trace_error = upper(C_R * mismatch["Q_minus_t_L2"])
-    tail_error = tails["Rt_tail_H1"]
+    N = fourier.degree(mfs["Pi_N_DtN_difference_f_tilde"])
+    mismatch = trace_mismatch(phi, mfs, tails)
+    input_error = upper((1 + C_1) * f_minus_phi_H2)
+    trace_error = upper(C_1 * mismatch["phi_minus_f_tilde_L2"])
+    tail_error = tails["DtN_difference_f_tilde_tail_H1"]
     return {
-        "h_hat": fourier.pad(fourier.D(Q), N) + mfs["Pi_N_Rt"],
+        "h_tilde": (fourier.pad(fourier.Lambda_dec(phi), N)
+                    + mfs["Pi_N_DtN_difference_f_tilde"]),
         **mismatch,
         "input_error_H1": input_error,
         "trace_error_H1": trace_error,

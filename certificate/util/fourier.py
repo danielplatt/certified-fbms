@@ -93,7 +93,7 @@ def differentiate(f, j=1):
     return result
 
 
-def D(f):
+def Lambda_dec(f):
     """Apply the model DtN operator: mode n is multiplied by |n|."""
     N = degree(f)
     result = f.copy()

@@ -59,11 +59,11 @@ def nonlinear_block_bounds(gamma0_H2, Gamma_H2, r, C_c, normalization, dtn):
 
     Configuration block, Euclidean -> Euclidean: contract against arbitrary
     unit directions eta and eta1. Its five integral summands contain
-      (1/2)partial_eta alpha_eta1 * |gamma_v'|^2,
-      -(1/2)partial_eta alpha_eta1 * |h_x|^2,
-      -partial_eta beta_eta1 * <gamma_v',h_x>,
-      -alpha_eta1 * <h_x,partial_eta h_x>,
-      -beta_eta1 * <gamma_v',partial_eta h_x>.
+      (1/2)partial_eta alpha_tilde_eta1 * |gamma_v'|^2,
+      -(1/2)partial_eta alpha_tilde_eta1 * |h_x|^2,
+      -partial_eta beta_tilde_eta1 * <gamma_v',h_x>,
+      -alpha_tilde_eta1 * <h_x,partial_eta h_x>,
+      -beta_tilde_eta1 * <gamma_v',partial_eta h_x>.
     For each, subtract as coefficient difference times the new factors plus
     coefficient at zero times the factor difference. Squares use
     ||f-f0||*(||f||+||f0||); bilinear products use (f-f0)g+f0(g-g0).
@@ -143,7 +143,7 @@ def compute_nonlinear(c0, P, free_coordinates, settings):
     bounds = {
         "r": r, "r_star": r_star, "omega": collar["omega"],
         "minimum_cap_gap": collar["minimum_cap_gap"],
-        "C_R": collar["C_R"], "C_R3": collar["C_R3"],
+        "C_1": collar["C_1"], "C_3": collar["C_3"],
         "C_c": configuration["C_c"],
         "gamma0_H2": gamma0_H2, "Gamma_H2": Gamma_H2,
         **normalization, **dtn, **blocks, "K": K,
@@ -163,16 +163,16 @@ def run_certificate(case):
         "minimum_cap_gap_bound_type": "lower",
         "bounds": {name: record(value) for name, value in bounds.items()},
         "C_c_by_order": [record(value) for value in configuration["C_c_by_order"]],
-        "alpha_tensor_bounds": [[record(value) for value in row]
-                                for row in configuration["alpha_tensor_bounds"]],
-        "beta_tensor_bounds": [[record(value) for value in row]
-                               for row in configuration["beta_tensor_bounds"]],
+        "alpha_tilde_tensor_bounds": [[record(value) for value in row]
+                                for row in configuration["alpha_tilde_tensor_bounds"]],
+        "beta_tilde_tensor_bounds": [[record(value) for value in row]
+                               for row in configuration["beta_tilde_tensor_bounds"]],
         "S_vv_terms": {name: record(value) for name, value in vv_terms.items()},
         "S_mumu_terms": {name: record(value) for name, value in mumu_terms.items()},
     }
     (FOLDER / f"results/{case}_nonlinear_bounds.json").write_text(
         json.dumps(result, indent=2) + "\n")
-    for name in ("r", "r_star", "minimum_cap_gap", "C_c", "C_R3", "C_Lambda",
+    for name in ("r", "r_star", "minimum_cap_gap", "C_c", "C_3", "C_Lambda",
                  "S_vv_slope", "S_vmu_slope", "S_mumu_slope", "K"):
         print(name, bounds[name].str(12))
     return result

@@ -21,13 +21,13 @@ def test_high_mode_bound_uses_real_basis_and_all_column_errors():
                 real[1, 6, 0] = arb(values[2])  # sin(3 theta)
             columns.add(from_real_coefficients(real), arb(error))
         bounds = columns.bounds()
-        expected = {"B_hat_norm_1": arb(5), "B_hat_norm_infinity": arb(7),
-                    "B_hat_bound": arb(35).sqrt(), "B_error": arb(13),
+        expected = {"B_tilde_norm_1": arb(5), "B_tilde_norm_infinity": arb(7),
+                    "B_tilde_bound": arb(35).sqrt(), "B_error": arb(13),
                     "B_bound": arb(35).sqrt()+13}
         for name, value in expected.items():
             assert abs(bounds[name]-value) < arb("1e-40")
         matrix = np.array([[3, -1, 0], [0, 2, 0], [4, 0, 1]])
-        assert np.linalg.norm(matrix, 2) < float(bounds["B_hat_bound"])
+        assert np.linalg.norm(matrix, 2) < float(bounds["B_tilde_bound"])
 
 
 def test_column_error_survives_projection_of_every_mode():
@@ -37,6 +37,6 @@ def test_column_error_survives_projection_of_every_mode():
             real = np.full((1, 2*degree+1, 2), arb(1000), dtype=object)
             columns.add(from_real_coefficients(real), arb(error))
         bounds = columns.bounds()
-        assert bounds["B_hat_bound"] == 0
+        assert bounds["B_tilde_bound"] == 0
         assert bounds["B_error"] == 5
         assert bounds["B_bound"] == 5

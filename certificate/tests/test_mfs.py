@@ -55,7 +55,8 @@ def test_coefficients_match_point_log_field_and_conormal(geometry, field, N):
         trace_coefficients = np.fft.fft(trace, axis=0)[modes % len(theta)]/len(theta)
         remainder = np.fft.fft(flux, axis=0)[modes % len(theta)]/len(theta)
         remainder -= abs(modes[:, None])*trace_coefficients
-        for key, expected in (("Pi_N_t", trace_coefficients), ("Pi_N_Rt", remainder)):
+        for key, expected in (("Pi_N_f_tilde", trace_coefficients),
+                              ("Pi_N_DtN_difference_f_tilde", remainder)):
             np.testing.assert_allclose(np.asarray(actual[key][k], dtype=complex),
                                        expected, atol=2e-15, rtol=2e-13)
 
@@ -64,7 +65,7 @@ def test_equal_sources_cancel_before_norms(geometry):
     field = mfs_from_data({"source_seeds": [[".1", ".2", "1"]]*2,
                            "constant": ["0", "0"], "free_charges": [["3", "-4"]]})
     result = mfs_fourier_coefficients(geometry, field, 5)
-    for key in ("Pi_N_t", "Pi_N_Rt"):
+    for key in ("Pi_N_f_tilde", "Pi_N_DtN_difference_f_tilde"):
         assert all(z.contains(0) and z.abs_upper() < arb("1e-40") for z in result[key].flat)
 
 
@@ -77,7 +78,9 @@ def test_negative_cutoff_is_rejected(geometry, field):
 def test_tail_bounds_dominate_discarded_fourier_modes(geometry, field, N):
     full = mfs_fourier_coefficients(geometry, field, 40)
     bounds = mfs_tail_bounds(field, full["q"], full["caps"], N)
-    for key, name, order in (("Pi_N_t", "t_tail_L2", 0), ("Pi_N_Rt", "Rt_tail_H1", 1)):
+    for key, name, order in (
+            ("Pi_N_f_tilde", "f_tilde_tail_L2", 0),
+            ("Pi_N_DtN_difference_f_tilde", "DtN_difference_f_tilde_tail_H1", 1)):
         tail = full[key].copy()
         tail[:, 40-N:40+N+1] = acb(0)
         assert 0 < fourier.Hs_norm(tail, order) < bounds[name]
@@ -92,23 +95,23 @@ def test_remainder_tail_matches_geometric_series():
     for n in range(3, 100):
         trace_squared += arb(25)/(4*arb.pi()*n*n)*arb(4)**(-n)
         remainder_squared += arb(25)/arb.pi()*(1+n*n)*arb(4)**(-n)
-    assert trace_squared.sqrt() < bounds["t_tail_L2"]
-    assert abs(remainder_squared.sqrt()-bounds["Rt_tail_H1"]) < arb("1e-40")
+    assert trace_squared.sqrt() < bounds["f_tilde_tail_L2"]
+    assert abs(remainder_squared.sqrt()-bounds["DtN_difference_f_tilde_tail_H1"]) < arb("1e-40")
 
 
 def test_fitter_agrees_with_frozen_field_and_interpolates(geometry):
     fitter = MFSFitter(geometry, 2, ".25", 5)
     real = arb_array(np.arange(20).reshape(2, 5, 2).astype(str))/10
     target = fourier.from_real_coefficients(real)
-    for Q in (target, -target):
-        field, fitted = fitter.fit(Q)
+    for phi in (target, -target):
+        field, fitted = fitter.fit(phi)
         frozen = mfs_fourier_coefficients(geometry, field, 5)
         assert all(value.is_exact() for value in field["a0"])
         assert all(value.is_exact() for value in field["a"][:-1].flat)
         for j in range(2):
             assert sum(field["a"][:, j], arb(0)).contains(0)
-        assert fourier.Hs_norm(fourier.truncate(fitted["Pi_N_t"], 2)-Q) < arb("1e-35")
-        for key in ("Pi_N_t", "Pi_N_Rt"):
+        assert fourier.Hs_norm(fourier.truncate(fitted["Pi_N_f_tilde"], 2)-phi) < arb("1e-35")
+        for key in ("Pi_N_f_tilde", "Pi_N_DtN_difference_f_tilde"):
             assert all(a.overlaps(b) for a, b in zip(fitted[key].flat, frozen[key].flat))
         fresh = mfs_tail_bounds(field, frozen["q"], frozen["caps"], 5)
         for key, value in fitter.tail_bounds(field).items():

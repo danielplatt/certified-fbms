@@ -1,4 +1,4 @@
-"""Bounds for the normalized Fourier boundary and its image frame."""
+"""Bounds for the normalised boundary map gamma0 and its image frame."""
 
 from math import comb
 
@@ -12,7 +12,7 @@ from . import fourier
 def Gamma_prime_bound(P, subdivisions):
     """Bound ||Gamma'||_infinity in prop:boundary-projection, Frobenius norm.
 
-    Use the shared closed-panel cover, evaluating only first derivatives.
+    Use the same subdivision into closed intervals on each circle component, evaluating only first derivatives.
     """
     bound = arb(0)
     for _, _, Gamma in _boundary_panels(P, subdivisions, 1, 1):
@@ -21,11 +21,27 @@ def Gamma_prime_bound(P, subdivisions):
 
 
 def _normalized_derivatives(v, s):
-    """Derivatives of v/sqrt(s), where s=|v|^2, through order one, two or three.
+    """Compute derivatives of v/sqrt(s) through order one, two or three,
+    given derivatives of the vector-valued v and positive scalar-valued s.
 
-    The entries are ordinary derivatives, not Taylor coefficients. Squared
-    lengths and their derivatives are formed as Fourier polynomials before
-    interval evaluation, preserving cancellations in these denominators.
+    Args:
+        v: Sequence of length 2, 3 or 4. Entry j is a NumPy object array of
+            shape (3,) containing Arb enclosures of the values of the j-th
+            derivative of v at a given point or over a given interval. (Possibly
+            computed using interval evaluation.)
+        s: Sequence of the same length. Entry j is a scalar Arb enclosure of
+            the values of the j-th derivative of s; s[0] must be strictly positive.
+        All entries refer to the same point or interval of theta.
+
+    Returns:
+        A list of the same length as v. Entry j is a NumPy object array of
+        shape (3,) containing Arb enclosures of the j-th derivative of
+        v/sqrt(s).
+
+    Index 0 denotes the function value. All derivatives are with respect to
+    theta and are supplied and returned without factorial scaling: entry 2
+    contains the second derivative, not half of it; entry 3 contains the
+    third derivative, not one sixth of it.
     """
     assert len(v) == len(s) and len(v) in (2, 3, 4) and s[0] > 0
     inverse = 1 / s[0].sqrt()
@@ -42,7 +58,39 @@ def _normalized_derivatives(v, s):
 
 
 def _boundary_panels(P, subdivisions, gamma_order, frame_order):
-    """Yield circle index and ordinary derivatives on each closed panel."""
+    """(Method is a generator, i.e. can be iterated over) Generate boundary
+    and frame derivative enclosures on closed intervals.
+
+    Write gamma0=P/|P| and n=(P cross P')/|P cross P'|.
+
+    Args:
+        P: NumPy object array of Acb Fourier coefficients, shape
+            (b, 2*M+1, 3), in signed modes -M,...,M, representing an
+            R3-valued polynomial on each boundary circle.
+        subdivisions: Positive integer number of equal closed angular
+            intervals covering each circle.
+        gamma_order: Highest derivative order of gamma0, either 1, 2 or 3.
+        frame_order: Highest derivative order of the frame, either 1 or 2,
+            and no greater than gamma_order.
+
+    Returns:
+        A generator yielding (k, gamma, Gamma) for each interval and circle:
+        k: Zero-based circle index.
+        gamma: List of length gamma_order+1. Entry j is a NumPy object array
+            of shape (3,) enclosing the values of gamma0's j-th derivative.
+        Gamma: List of length frame_order+1. Entry j is a NumPy object array
+            of shape (2, 3); its rows enclose the values of the j-th
+            derivatives of n and n cross gamma0, respectively. Frame vectors
+            are stored as rows, transposed relative to the manuscript.
+        All array entries are Arb enclosures valid throughout the interval.
+        Derivatives are with respect to theta, without factorial scaling;
+        index 0 gives function values.
+
+    Each interval is visited for all b circles before the next interval,
+    giving b*subdivisions yields. The interval itself is not yielded.
+    Interval evaluation must certify |P|^2 > 0 and |P cross P'|^2 > 0
+    on every interval; otherwise an assertion fails.
+    """
     assert subdivisions > 0
     assert 1 <= frame_order <= gamma_order <= 3 and frame_order <= 2
     A = fourier.cross(P, fourier.differentiate(P))
@@ -67,13 +115,35 @@ def _boundary_panels(P, subdivisions, gamma_order, frame_order):
 
 
 def boundary_bounds(P, subdivisions):
-    """Interval bounds used in the high block and the a priori estimate.
+    """Bound norms of gamma0=P/|P| and its tangent frame.
 
-    Cover each circle by closed real intervals. On each interval evaluate
-    gamma=P/|P| through derivative three and Gamma=(n,n cross gamma),
-    n=(P cross P')/|P cross P'|, through derivative two. Integrating the
-    panelwise norm ceilings gives L2 bounds, with Frobenius frame norms.
-    Per-circle derivative_L2 arrays are ordered by derivative, starting at 0.
+    The frame Gamma has columns n and n cross gamma0, where
+    n=(P cross P')/|P cross P'|. Derivatives are with respect to theta;
+    vector and frame norms use Euclidean and Frobenius norms, respectively.
+    L2 and H2 norms combine all circles with measure dtheta unless a single
+    circle is specified; Linfinity bounds hold uniformly over all circles.
+
+    Args:
+        P: NumPy object array of Acb Fourier coefficients, shape
+            (b, 2*M+1, 3), in signed modes -M,...,M, representing an
+            R3-valued polynomial on each boundary circle.
+        subdivisions: Positive integer number of equal closed angular
+            intervals covering each circle. Interval evaluation must certify
+            |P|^2 > 0 and |P cross P'|^2 > 0 on every interval.
+
+    Returns:
+        A dictionary of Arb upper endpoints, scalar except for the arrays:
+        Gamma_prime_Linf: Bound for ||Gamma'||_Linfinity.
+        Gamma_second_Linf: Bound for ||Gamma''||_Linfinity.
+        Gamma_second_L2_max: Bound for max_k ||Gamma_k''||_L2, taking the
+            maximum of the individual circle norms.
+        Gamma_prime_L2: Bound for ||Gamma'||_L2 over all circles.
+        gamma_prime_Linf: Bound for ||gamma0'||_Linfinity.
+        gamma_prime_H2: Bound for ||gamma0'||_H2 over all circles.
+        gamma_derivative_L2: NumPy object array of shape (b, 4). Entry (k, j)
+            bounds ||partial_theta^j gamma0_k||_L2 on circle k, for j=0,1,2,3.
+        Gamma_derivative_L2: NumPy object array of shape (b, 3). Entry (k, j)
+            bounds ||partial_theta^j Gamma_k||_L2 on circle k, for j=0,1,2.
     """
     assert subdivisions > 0
     gamma_sup = np.full((len(P), 4), arb(0), dtype=object)

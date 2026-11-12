@@ -112,7 +112,7 @@ def configuration_velocities(c0, free_coordinates):
 
 
 def scaled_configuration_velocities(c0, free_coordinates):
-    """Return tilde_alpha, tilde_beta and their mu derivatives at c0.
+    """Return alpha_tilde, beta_tilde and their mu derivatives at c0.
 
     The centre chart is (p+a*e1+b*e2)/sqrt(1+a^2+b^2), the radius chart is
     2*atan(exp(s)*tan(r/2)), and frames follow the shortest spherical rotation.
@@ -120,7 +120,7 @@ def scaled_configuration_velocities(c0, free_coordinates):
     In this chart the moving-frame components of p_a,p_b have zero first
     derivatives at 0. The frame spin is <(e1)_a,e2>=b/2+O(a^2+b^2) and
     <(e1)_b,e2>=-a/2+O(a^2+b^2). These give the constant mixed derivatives
-    of tilde_beta; its remaining derivatives come from cot(r) and csc(r).
+    of beta_tilde; its remaining derivatives come from cot(r) and csc(r).
 
     Args:
         c0: Dictionary from candidate_geometry. The arrays p, e1 and e2
@@ -130,23 +130,25 @@ def scaled_configuration_velocities(c0, free_coordinates):
             coordinates, and 3*k+2 specifies the logarithmic radius.
 
     Returns:
-        Tuple (alpha, beta, dalpha, dbeta) of NumPy arrays with Acb entries.
-        alpha and beta have shape (n_free, n_caps, 3), with axes
+        Tuple (alpha_tilde, beta_tilde, d_alpha_tilde, d_beta_tilde) of NumPy
+        arrays with Acb entries.
+        alpha_tilde and beta_tilde have shape (n_free, n_caps, 3), with axes
         (velocity direction, circle, mode). They enclose the Fourier
         coefficients of the normal and tangential velocities divided by
         sin(r) on each circle.
-        dalpha and dbeta have shape (n_free, n_free, n_caps, 3), with axes
-        (velocity direction, differentiating direction, circle, mode).
-        Thus dalpha[i, j] differentiates alpha[i] in free direction j at c0.
+        d_alpha_tilde and d_beta_tilde have shape (n_free, n_free, n_caps, 3),
+        with axes (velocity direction, differentiating direction, circle, mode).
+        Thus d_alpha_tilde[i, j] differentiates alpha_tilde[i] in free
+        direction j at c0.
         Both direction axes follow free_coordinates; modes are ordered -1,0,1.
     """
-    alpha, beta, _ = configuration_velocities(c0, free_coordinates)
+    alpha_tilde, beta_tilde, _ = configuration_velocities(c0, free_coordinates)
     for k, r in enumerate(c0["r"]):
-        alpha[:, k] = alpha[:, k] / r.sin()
-        beta[:, k] = beta[:, k] / r.sin()
-    shape = (len(free_coordinates),) + alpha.shape
-    dalpha = np.full(shape, acb(0), dtype=object)
-    dbeta = np.full(shape, acb(0), dtype=object)
+        alpha_tilde[:, k] = alpha_tilde[:, k] / r.sin()
+        beta_tilde[:, k] = beta_tilde[:, k] / r.sin()
+    shape = (len(free_coordinates),) + alpha_tilde.shape
+    d_alpha_tilde = np.full(shape, acb(0), dtype=object)
+    d_beta_tilde = np.full(shape, acb(0), dtype=object)
     for i, raw_i in enumerate(free_coordinates):
         k, direction_i = divmod(raw_i, 3)
         r = c0["r"][k]
@@ -156,17 +158,17 @@ def scaled_configuration_velocities(c0, free_coordinates):
                 continue
             if direction_j == 2:
                 if direction_i == 0:
-                    dalpha[i, j, k, 0] = dalpha[i, j, k, 2] = acb(
+                    d_alpha_tilde[i, j, k, 0] = d_alpha_tilde[i, j, k, 2] = acb(
                         r.cos() / (2 * r.sin()))
-                    dbeta[i, j, k, 2] = acb(0, -1 / (2 * r.sin()))
-                    dbeta[i, j, k, 0] = dbeta[i, j, k, 2].conjugate()
+                    d_beta_tilde[i, j, k, 2] = acb(0, -1 / (2 * r.sin()))
+                    d_beta_tilde[i, j, k, 0] = d_beta_tilde[i, j, k, 2].conjugate()
                 elif direction_i == 1:
-                    dalpha[i, j, k, 2] = acb(0, -r.cos() / (2 * r.sin()))
-                    dalpha[i, j, k, 0] = dalpha[i, j, k, 2].conjugate()
-                    dbeta[i, j, k, 0] = dbeta[i, j, k, 2] = acb(
+                    d_alpha_tilde[i, j, k, 2] = acb(0, -r.cos() / (2 * r.sin()))
+                    d_alpha_tilde[i, j, k, 0] = d_alpha_tilde[i, j, k, 2].conjugate()
+                    d_beta_tilde[i, j, k, 0] = d_beta_tilde[i, j, k, 2] = acb(
                         -1 / (2 * r.sin()))
             elif (direction_i, direction_j) == (0, 1):
-                dbeta[i, j, k, 1] = acb(arb(1) / 2)
+                d_beta_tilde[i, j, k, 1] = acb(arb(1) / 2)
             elif (direction_i, direction_j) == (1, 0):
-                dbeta[i, j, k, 1] = acb(-arb(1) / 2)
-    return alpha, beta, dalpha, dbeta
+                d_beta_tilde[i, j, k, 1] = acb(-arb(1) / 2)
+    return alpha_tilde, beta_tilde, d_alpha_tilde, d_beta_tilde

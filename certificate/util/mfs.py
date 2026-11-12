@@ -108,10 +108,11 @@ def fourier_kernels(q, logarithms, outside, N):
         the constant term a0 followed by the source charges.
         For a field with zero total charge, multiplying these matrices by
         the coefficient matrix of shape (n_sources+1, dimension) encloses
-        the Fourier coefficients of its trace t and of (Lambda_c-D)t,
-        respectively. Here Lambda_c is the rescaled DtN operator and D
-        multiplies mode n by |n|. The remainder are the finitely many Fourier
-        coefficients of this difference, not an infinite Fourier tail.
+        the Fourier coefficients of its trace f_tilde and of
+        (Lambda_c-Lambda_dec)f_tilde, respectively. Here Lambda_c is the
+        rescaled DtN operator and Lambda_dec multiplies mode n by |n|.
+        The remainder are the finitely many Fourier coefficients of this
+        difference, not an infinite Fourier tail.
 
     See prop:mfs-fourier-coefficients.
     """
@@ -149,27 +150,34 @@ def evaluate_mfs(field, q, logarithms, caps, N):
         N: Largest Fourier mode to compute, a non-negative integer.
 
     Returns:
-        A dictionary containing Pi_N_t and Pi_N_Rt, NumPy arrays with Acb
-        entries and shape (n_caps, 2*N+1, dimension). Their axes are
-        (circle, mode, component), with modes ordered -N,...,N. They enclose
-        the Fourier coefficients of the trace t and of (Lambda_c-D)t,
-        respectively, where Lambda_c is the rescaled DtN operator and D
-        multiplies mode n by |n|. Negative modes are obtained by conjugation.
-        The dictionary also contains the input arrays q and caps unchanged.
+        A dictionary containing Pi_N_f_tilde and Pi_N_DtN_difference_f_tilde,
+        NumPy arrays with Acb entries and shape (n_caps, 2*N+1, dimension).
+        Their axes are (circle, mode, component), with modes ordered
+        -N,...,N. They enclose the Fourier coefficients of the trace f_tilde
+        and of (Lambda_c-Lambda_dec)f_tilde, respectively, where Lambda_c
+        is the rescaled DtN operator and Lambda_dec multiplies mode n by |n|.
+        Negative modes are obtained by conjugation. The dictionary also
+        contains the input arrays q and caps unchanged.
     """
     assert N >= 0
     coefficients = acb_mat(np.vstack((field["a0"], field["a"])).tolist())
     shape = (len(q), 2*N+1, len(field["a0"]))
-    t, Rt = np.empty(shape, dtype=object), np.empty(shape, dtype=object)
+    Pi_N_f_tilde, Pi_N_DtN_difference_f_tilde = (
+        np.empty(shape, dtype=object), np.empty(shape, dtype=object))
     for k in range(len(q)):
         trace, remainder = fourier_kernels(q[k], logarithms[k], caps != k, N)
-        for polynomial, values in ((t, trace*coefficients), (Rt, remainder*coefficients)):
+        for polynomial, values in (
+                (Pi_N_f_tilde, trace*coefficients),
+                (Pi_N_DtN_difference_f_tilde, remainder*coefficients)):
             for n in range(N+1):
                 for j in range(shape[2]):
                     polynomial[k, N+n, j] = values[n, j]
                     polynomial[k, N-n, j] = values[n, j].conjugate()
-    assert all(z.is_finite() for z in t.flat) and all(z.is_finite() for z in Rt.flat)
-    return {"Pi_N_t": t, "Pi_N_Rt": Rt, "q": q, "caps": caps}
+    assert (all(z.is_finite() for z in Pi_N_f_tilde.flat)
+            and all(z.is_finite() for z in Pi_N_DtN_difference_f_tilde.flat))
+    return {"Pi_N_f_tilde": Pi_N_f_tilde,
+            "Pi_N_DtN_difference_f_tilde": Pi_N_DtN_difference_f_tilde,
+            "q": q, "caps": caps}
 
 
 def mfs_fourier_coefficients(c0, field, N):
@@ -190,17 +198,18 @@ def tail_weights(q, caps, N):
     Returns:
         Tuple (trace, remainder) of non-negative arb_mat weights, each of
         shape (n_caps, n_sources). For an MFS field with zero total charge
-        and boundary trace t, these give bounds for the L2 tail of t and
-        the H1 tail of (Lambda_c-D)t, respectively. Here Lambda_c is the
-        rescaled DtN operator and D multiplies mode n by |n|. Both tails
-        include all positive and negative modes with |n| > N.
+        and boundary trace f_tilde, these give bounds for the L2 tail of
+        f_tilde and the H1 tail of (Lambda_c-Lambda_dec)f_tilde, respectively.
+        Here Lambda_c is the rescaled DtN operator and Lambda_dec multiplies
+        mode n by |n|. Both tails include all positive and negative modes
+        with |n| > N.
         Entry (k, l) multiplies the Euclidean norm of source l's charge in
         the bound for circle k. Remainder weights vanish for sources inside
         cap k. Pass these weights to tail_bounds to combine the source
         contributions into global bounds for a field. The weights can be
         reused for different charges with the same q, caps and N.
 
-    See prop:I-Pi-t-bound.
+    See prop:mfs-truncation-bounds.
     """
     assert N >= 0 and q.shape[1] == len(caps)
     trace, remainder = arb_mat(*q.shape), arb_mat(*q.shape)
@@ -235,12 +244,14 @@ def tail_bounds(field, weights):
 
     Returns:
         A dictionary of scalar Arb upper bounds:
-        t_tail_L2: L2 norm bound for the infinite tail of the boundary trace t.
-        Rt_tail_H1: H1 norm bound for the infinite tail of (Lambda_c-D)t,
-            where Lambda_c is the rescaled DtN operator and D multiplies
-            mode n by |n|.
+        f_tilde_tail_L2: L2 norm bound for the infinite tail of the boundary
+            trace f_tilde.
+        DtN_difference_f_tilde_tail_H1: H1 norm bound for the infinite tail
+            of (Lambda_c-Lambda_dec)f_tilde, where Lambda_c is the rescaled
+            DtN operator and Lambda_dec multiplies mode n by |n|.
         Both bounds include all modes |n| > N and all boundary circles.
     """
     strengths = arb_mat(len(field["a"]), 1, [norm(a) for a in field["a"]])
     return {name: norm((matrix*strengths).entries())
-            for name, matrix in zip(("t_tail_L2", "Rt_tail_H1"), weights)}
+            for name, matrix in zip(
+                ("f_tilde_tail_L2", "DtN_difference_f_tilde_tail_H1"), weights)}
