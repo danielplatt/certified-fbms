@@ -190,11 +190,11 @@
     "N": 4,
     "dtn_N": 97,
     "frame_degree": 32,
-    "frame_samples": 512,
+    "frame_samples": 8192,
     "fit_degree": 20,
     "fit_ratio": "0.25",
     "frame_coefficient_degree": 128,
-    "frame_subdivisions": 65536,
+    "frame_subdivisions": 524288,
     "schur_eta_target": "0.25"
   }
 }

@@ -29,8 +29,11 @@ J_max_eigenvalue_lower = max(inf(J_eigenvalues));
 J_max_eigenvalue_upper = max(sup(J_eigenvalues));
 A_inverse_error_bound = sup(intval(defect) * intval(norm_J) ...
                             / (1 - intval(defect)));
-A_inverse_max_eigenvalue_lower = inf(intval(J_max_eigenvalue_lower) ...
-                                    - intval(A_inverse_error_bound));
+% A positive diagonal entry proves that symmetric A has positive spectrum.
+assert(max(inf(diag(A))) > 0);
+A_norm_upper = sup(sqrt(norm(A, 1) * norm(A, inf)));
+assert(isfinite(A_norm_upper) && A_norm_upper > 0);
+A_inverse_max_eigenvalue_lower = inf(1 / intval(A_norm_upper));
 A_inverse_max_eigenvalue_upper = sup(intval(J_max_eigenvalue_upper) ...
                                     + intval(A_inverse_error_bound));
 assert(isfinite(A_inverse_max_eigenvalue_upper) ...
