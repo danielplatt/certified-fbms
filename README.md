@@ -1,0 +1,1 @@
+See `solver/README.md` and `certificate/README.md` for explanation of the solver and certifier parts of the repository.
