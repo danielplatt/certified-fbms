@@ -1,7 +1,7 @@
 """Arb enclosures, vector arithmetic, and exact export of numbers of the from integer*2^(integer)."""
 
 import numpy as np
-from flint import acb, arb
+from flint import arb
 
 
 def upper(x):
@@ -11,10 +11,9 @@ def upper(x):
 
 
 def norm(v):
-    """Euclidean/Frobenius norm ceiling, including complex coefficients."""
+    """Euclidean/Frobenius norm ceiling for arrays of Arb or Acb entries."""
     squares = arb(0)
     for value in np.asarray(v, dtype=object).flat:
-        value = acb(value)
         assert value.is_finite()
         squares += value.abs_upper() ** 2
     return upper(squares.sqrt())

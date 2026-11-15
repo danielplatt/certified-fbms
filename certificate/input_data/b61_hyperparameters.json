@@ -194,7 +194,7 @@
     "fit_degree": 20,
     "fit_ratio": "0.25",
     "frame_coefficient_degree": 128,
-    "frame_strip_width": "1.5",
+    "frame_subdivisions": 65536,
     "schur_eta_target": "0.25"
   }
 }

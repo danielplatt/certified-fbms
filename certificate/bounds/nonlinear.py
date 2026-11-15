@@ -1,10 +1,12 @@
-"""Certify prop:nonlinear in the manuscript's unscaled X and Y norms.
+"""Certify the nonlinear remainder bound in the unscaled X and Y norms.
 
 For N(x)=F(x)-F(0)-Lx, the output K satisfies
     ||N(x)-N(y)||_Y <= K ||x-y||_X,  ||x||_X, ||y||_X <= r.
-In particular K already includes the radius r. The derivations below fill
-in the telescoping estimates omitted from the manuscript's nonlinear proof.
+In particular K already includes the radius r. The calculations below
+implement the block estimates in the manuscript's nonlinear proof.
 No saved residual or linear result is an input to this certificate.
+
+See prop:nonlinear.
 """
 
 import json
@@ -21,78 +23,74 @@ from certificate.util.input import FOLDER, input_hashes, load_candidate, load_se
 
 
 def nonlinear_block_bounds(gamma0_H2, Gamma_H2, r, C_c, normalization, dtn):
-    """Slopes of the three changing blocks of DF(x), divided by ||x||_X.
+    """Bound the three block differences S(x)-S(0) per unit ||x||_X.
 
-    All norms below are upper bounds. For the intermediate quantities write
-    g0=||gamma0||_H2, G=||Gamma||_H2, g>=||gamma_v||_H2,
-    J>=||D_v gamma_v||_H2, h>=||h_x||_H1, h0>=||h_0||_H1.
-    E bounds both normalization differences per ||v||_H2. The slopes d_h
-    and d_T bound h_x-h_0 and partial_eta h_x-partial_eta h_0, respectively,
-    per ||x||_X (and per |eta| for the latter); T bounds partial_eta h_x.
-    These follow by telescoping Lambda_mu gamma_v and
-    (partial_eta Lambda_mu)gamma_v, using prop:DtN-differences.
+    Args:
+        gamma0_H2, Gamma_H2: Scalar Arb upper bounds for the H2 norms of
+            gamma0 and Gamma; the matrix norm for Gamma is Frobenius.
+        r: Positive scalar Arb radius of the ball ||x||_X <= r.
+        C_c: Scalar Arb bound from configuration_bounds, valid on this ball.
+        normalization: Dictionary from boundary_normalization_bounds for
+            these norm bounds and r.
+        dtn: Dictionary from dtn_difference_bounds, valid for |mu| <= r.
 
-    Set C=4*c_infinity, the H2 x Hj -> Hj multiplication constant (j=1,2).
-    Products, contractions and matrix products all obey this same bound
-    with Frobenius matrix norms. The reciprocal factors have multiplier
-    norm at most two, and their differences from one have multiplier norm
-    at most reciprocal_slope*||v||_H2, by prop:boundary-normalization.
+    Returns:
+        A tuple (bounds, vv_terms, mumu_terms) of dictionaries of scalar
+        Arb upper bounds, uniform on ||x||_X <= r.
+        bounds contains S_vv_slope, S_vmu_slope and S_mumu_slope: coefficients
+        multiplying ||x||_X in the block operator bounds H2 -> H1,
+        Euclidean -> H1 and Euclidean -> Euclidean, respectively. It also
+        contains intermediate H1 norm bounds and difference slopes for
+        h_x=Lambda_{c_mu} gamma_v and its configuration derivative; derivative
+        bounds use unit configuration directions, and difference slopes
+        multiply ||x||_X.
+        vv_terms and mumu_terms contain the individual contributions to
+        S_vv_slope and S_mumu_slope, respectively.
 
-    Boundary block, H2 -> H1:
-      (D_v gamma_v)^T Lambda_mu((D_v gamma_v)w)
-      - (<v,w> Gamma^T h_x + <Gamma w,h_x> v)/(1+|v|^2)^(3/2)
-      - <gamma_v,h_x>w/(1+|v|^2)
-      + 3<gamma_v,h_x><v,w>v/(1+|v|^2)^2.
-    For the first term telescope its two D_v gamma_v factors and Lambda.
-    This gives C^2[L(J+G)E+C_Lambda*G*J]. Each of the two cross terms
-    costs 2*C^3*G*h. In the potential term, telescope gamma and h first,
-    then the reciprocal factor, giving
-      2*C^2(E*h+g0*d_h) + reciprocal_slope*C^2*g0*h0.
-    The last term costs 6*C^4*g*h*r: it contains four products and two v
-    factors; one v supplies ||x||_X and the other is bounded by r.
-
-    Mixed block, Euclidean -> H1:
-      (D_v gamma_v-Gamma)^T partial_eta h_x
-      + Gamma^T(partial_eta h_x-partial_eta h_0)
-    gives C(E*T+G*d_T). Its L2 adjoint gives the same bound for the opposite
-    block H2 -> Euclidean, since ||w||_L2 <= ||w||_H2.
-
-    Configuration block, Euclidean -> Euclidean: contract against arbitrary
-    unit directions eta and eta1. Its five integral summands contain
-      (1/2)partial_eta alpha_tilde_eta1 * |gamma_v'|^2,
-      -(1/2)partial_eta alpha_tilde_eta1 * |h_x|^2,
-      -partial_eta beta_tilde_eta1 * <gamma_v',h_x>,
-      -alpha_tilde_eta1 * <h_x,partial_eta h_x>,
-      -beta_tilde_eta1 * <gamma_v',partial_eta h_x>.
-    For each, subtract as coefficient difference times the new factors plus
-    coefficient at zero times the factor difference. Squares use
-    ||f-f0||*(||f||+||f0||); bilinear products use (f-f0)g+f0(g-g0).
-    Cauchy--Schwarz bounds the integrals, with ||gamma_v'||_L2 <= g.
-    The supremum over both unit directions gives the operator norm directly,
-    without a dimension factor. The five contributions are retained below.
+    See prop:nonlinear.
     """
+    # eqn:normalization-product and lem:boundary-normalization.
     C = normalization["product_constant"]
     E = normalization["normalization_slope"]
+    # H2 norm bounds for gamma0, Gamma, gamma_v and D_v gamma_v.
     g0, G = gamma0_H2, Gamma_H2
     g, J = normalization["gamma_H2"], normalization["D_v_gamma_H2"]
     L, C_Lambda = dtn["Lambda_H2_to_H1"], dtn["C_Lambda"]
+    # H1 bounds for h_x, h_0 and (h_x-h_0)/||x||_X:
+    # eqn:DtN-differences-1, eqn:DtN-differences-3, lem:boundary-normalization.
     h, h0 = upper(L*g), upper(L*g0)
     d_h = upper(L*E + C_Lambda*g0)
+    # T bounds ||partial_eta h_x||_H1 for |eta|=1; d_T bounds its difference
+    # from x=0 per ||x||_X: eqn:DtN-differences-2, eqn:DtN-differences-4.
     T = upper(C_Lambda*g)
     d_T = upper(C_Lambda*E + dtn["dLambda_difference_slope"]*g0)
 
     vv_terms = {
+        # eqn:Svv-term1, bounded in eqn:Svv-estimate1.
         "principal": upper(C**2*(L*(J+G)*E + C_Lambda*G*J)),
+        # eqn:Svv-term2, bounded in eqn:Svv-estimate2.
         "cross": upper(4*C**3*G*h),
-        "potential": upper(2*C**2*(E*h+g0*d_h)
-                           + normalization["reciprocal_slope"]*C**2*g0*h0),
+        # eqn:Svv-term3, bounded in eqn:Svv-estimate3.
+        "potential": upper(C**2*(normalization["reciprocal_slope"]*g*h
+                                   + E*h + g0*d_h)),
+        # eqn:Svv-term4, bounded in eqn:Svv-estimate4.
         "quadratic_v": upper(6*C**4*g*h*r),
     }
+    # eqn:Svmu-splitting and eqn:Svmu-estimate.
     vmu = upper(C*(E*T+G*d_T))
     mumu_terms = {
+        # eqn:20261114a.
         "gamma_square": upper(C_c*(g*g + E*(g+g0))/2),
+        # eqn:20261114b and eqn:quadratic-DtN-difference.
         "h_square": upper(C_c*(h*h + d_h*(h+h0))/2),
+        # eqn:20261114d and eqn:20261114e.
         "gamma_h": upper(C_c*(g*h + E*h + g0*d_h)),
+        # The remaining terms from prop:linearisation-general are not yet
+        # written in prop:nonlinear. For unit configuration directions use
+        # a<f,t>-a0<f0,t0> = (a-a0)<f,t>+a0<f-f0,t>+a0<f0,t-t0>,
+        # with (a,f,t)=(alpha_tilde,h_x,partial_eta h_x) or
+        # (beta_tilde,gamma_v',partial_eta h_x), then Cauchy--Schwarz and
+        # lem:configuration-bounds.
         "h_derivative": upper(C_c*(h*T + d_h*T + h0*d_T)),
         "gamma_derivative": upper(C_c*(g*T + E*T + g0*d_T)),
     }
@@ -121,11 +119,14 @@ def nonlinear_lipschitz_bound(r, S_vv_slope, S_vmu_slope, S_mumu_slope):
 
 
 def compute_nonlinear(c0, P, free_coordinates, settings):
-    """Compute every input to prop:nonlinear from the current candidate."""
+    """Compute the nonlinear Lipschitz bound from the current candidate.
+
+    See prop:nonlinear.
+    """
     r = arb(settings["nonlinear"]["r"])
     r_star = arb(settings["nonlinear"]["r_star"])
     assert 0 < r <= r_star
-    collar = collar_bound(c0, arb(settings["omega"]), r_star)
+    collar = collar_bound(c0, settings["omega"], r_star)
     configuration = configuration_bounds(c0, free_coordinates, r_star)
     boundary = boundary_bounds(P, settings["subdivisions"])
 

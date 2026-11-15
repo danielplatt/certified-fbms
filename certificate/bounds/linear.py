@@ -32,7 +32,22 @@ def _project_frame(G, f):
 
 
 def real_coefficients(f, degree):
-    """One circle's vector polynomial in the orthonormal real basis."""
+    """Convert one circle's complex Fourier coefficients to the real basis.
+
+    Args:
+        f: NumPy object array of Acb coefficients, shape
+            (1, 2*M+1, dimension), in signed modes -M,...,M. Must enclose
+            conjugate-symmetric coefficients of a real-valued polynomial.
+        degree: Non-negative integer cutoff. Higher modes are discarded;
+            missing modes are padded with zero.
+
+    Returns:
+        An arb_mat column of shape (dimension*(2*degree+1), 1). Each vector
+        component contributes a consecutive block ordered constant, cosine 1,
+        sine 1, ..., cosine degree, sine degree, in the orthonormal basis
+        1/sqrt(2*pi), cos(n*theta)/sqrt(pi), sin(n*theta)/sqrt(pi).
+        No bound for the discarded modes is returned.
+    """
     f = fourier.pad(f, degree) if fourier.degree(f) < degree else fourier.truncate(f, degree)
     values = []
     root_pi = arb.pi().sqrt()
@@ -45,7 +60,21 @@ def real_coefficients(f, degree):
 
 
 def local_basis(N):
-    """Scalar constant/cosine/sine polynomials, with their actual degrees."""
+    """Represent the scalar real orthonormal basis by complex Fourier coefficients.
+
+    Args:
+        N: Non-negative integer maximum frequency.
+
+    Returns:
+        Tuple (values, labels), two lists of length 2*N+1, ordered constant,
+        cosine 1, sine 1, ..., cosine N, sine N.
+        values: NumPy object arrays of Acb coefficients representing
+            1/sqrt(2*pi), cos(n*theta)/sqrt(pi), sin(n*theta)/sqrt(pi).
+            Each frequency-n element has shape (1, 2*n+1), for one circle
+            and signed modes -n,...,n; these are coefficients, not samples.
+        labels: Corresponding tuples (n, kind), where kind is "constant",
+            "cos" or "sin". The constant has label (0, "constant").
+    """
     values, labels = [], []
     for n in range(N+1):
         for kind in (("constant",) if n == 0 else ("cos", "sin")):
@@ -61,16 +90,71 @@ def local_basis(N):
 
 
 class Assembly:
-    """Enclose A and produce B* columns in the manuscript's basis order.
+    """For the linearisation blocks, enclose A and produce B* columns.
 
     Fourier indices run through circle, frame column, constant/cos1/sin1/...
     before the free configuration coordinates and the three rotations.
+    Within each circle, the manuscript instead orders by scalar basis
+    element and then frame column; see eqn:Fourier-basis.
     One triangle of A is enclosed and reflected by exact Hessian symmetry.
     Finite pairings use quadrature-enclosed coefficients of Gamma; G is
     used only for DtN input approximations and the polynomial B* columns.
+
+    Args:
+        P: Acb Fourier array of shape (b, 2*M+1, 3), in signed modes
+            -M,...,M, representing a real-valued polynomial. Defines
+            gamma0=P/|P| and its tangent frame Gamma.
+        base: Dictionary from dtn_approximation for gamma0, containing
+            h_tilde, an Acb array of shape (b, 2*H+1, 3) for a degree-H
+            approximation to Lambda_c0 gamma0, and error_H1, a scalar Arb
+            upper bound for its global H1 error.
+        normalization: Dictionary from normalization_errors(P), supplying
+            gamma0_minus_P_derivative_L2, an Arb array of shape (3,) with
+            global L2 error bounds for derivative orders 0,1,2.
+        frame: Dictionary from frame_approximation(P, ...). G is an Acb
+            array of shape (b, 2*F+1, 3, 2) for a degree-F approximation
+            to Gamma. coefficients has shape (b, 2*L+1, 3, 2) and encloses
+            the exact Gamma coefficients through degree L. derivative_L2
+            is an Arb array of shape (b, 3), bounding the L2 errors in
+            Gamma-G and its first two derivatives on each circle.
+            L must be at least N modes beyond both dtn_N and every gminus
+            degree; this is checked below.
+        free: Ordered sequence of distinct zero-based configuration indices.
+            For circle k, 3*k and 3*k+1 select the two centre coordinates;
+            3*k+2 selects displacement in log(tan(r_k/2)).
+        c0: Configuration dictionary from candidate_geometry, with Arb
+            arrays p, e1, e2 of shape (b, 3) and radii r of shape (b,).
+        C_1: Scalar Arb upper bound for
+            ||Lambda_c0-Lambda_dec||_(L2->H1), from collar_bound.
+        omega: Positive scalar convertible to Arb; the certified collar
+            width at c0 in the coordinate log(tan(r/2)).
+        N: Non-negative integer cutoff for the low Fourier modes in A;
+            includes both frame components and frequencies through N.
+        dtn_N: Non-negative integer upper bound on the Fourier degrees of
+            the DtN polynomials subsequently supplied to consume. Used to
+            determine the coverage needed for finite pairings.
+
+    Attributes:
+        nf: Number of Fourier basis columns, 2*b*(2*N+1), accounting for
+            both frame components on each circle. Their indices are 0,...,nf-1.
+        nm: Number of free configuration columns, len(free). Their indices
+            are nf,...,nf+nm-1, in the order of free.
+
+    The remaining three columns are rotations; their B* approximations
+    are produced separately by rotation_columns.
     """
 
     def __init__(self, P, base, normalization, frame, free, c0, C_1, omega, N, dtn_N):
+        """Allocate A and prepare the geometry, polynomials and bounds.
+
+        Args:
+            P, base, normalization, frame, free, c0, C_1, omega, N, dtn_N:
+                Constructor inputs described in the Assembly class docstring.
+
+        Returns:
+            None. Initialises the instance data used by the other methods.
+        """
+        # Set up the basis indices and allocate the finite matrix A.
         self.base, self.frame = base, frame
         self.C_1, self.omega = C_1, arb(omega)
         self.b, self.nm = len(P), len(free)
@@ -80,14 +164,21 @@ class Assembly:
                        for m in range(self.modes)]
         self.nf = len(self.labels)
         self.A = np.full((self.nf+self.nm+3,)*2, arb(0), dtype=object)
+
+        # Compute scaled configuration velocities and their parameter derivatives.
         (self.alpha_tilde, self.beta_tilde,
          self.d_alpha_tilde, self.d_beta_tilde) = scaled_configuration_velocities(c0, free)
         self.circles = [raw//3 for raw in free]
+
+        # Form boundary polynomials shared by the linearisation blocks.
         self.P_prime = fourier.differentiate(P)
         h_tilde = base["h_tilde"]
         self.potential = fourier.dot(P, h_tilde)
         self.stress = fourier.add(fourier.dot(self.P_prime, self.P_prime), -fourier.dot(h_tilde, h_tilde))
         self.mixed = fourier.dot(self.P_prime, h_tilde)
+
+        # Prepare configuration polynomials and velocity sup-norm bounds.
+        # gplus supplies the DtN inputs; gminus supplies the derivative terms.
         self.gplus, self.gminus = [], []
         self.velocity, self.velocity_prime, self.a_sup, self.b_sup = [], [], [], []
         for j, k in enumerate(self.circles):
@@ -102,13 +193,19 @@ class Assembly:
             self.velocity_prime.append(norm([_sup(fourier.differentiate(a)),
                                              _sup(fourier.differentiate(b))]))
         self.gplus_norms = [fourier.Hs_norm(g) for g in self.gplus]
+
+        # Collect norms and errors for the base boundary data and its DtN output.
         self.errors = normalization["gamma0_minus_P_derivative_L2"]
         self.pair_error = norm([self.errors[1], self.errors[2], base["error_H1"]])
         self.pair = norm([fourier.Hs_norm(self.P_prime, 1), fourier.Hs_norm(h_tilde, 1)])
         self.h_tilde_sup = _sup(h_tilde)
+
+        # Bound the frame approximation error, alone and on each basis input.
         self.frame_error = norm(frame["derivative_L2"][:, 0])
         self.frame_errors = [basis_errors(frame, k, self.mode_labels[m][0])
                              for k, a, m in self.labels]
+
+        # Prepare finite pairings with Gamma and the potential term.
         self.pairing_degree = max(dtn_N, max(map(fourier.degree, self.gminus), default=0))
         assert fourier.degree(frame["coefficients"]) >= self.pairing_degree+N
         self.pairing_matrices = []
@@ -127,17 +224,36 @@ class Assembly:
             self.potential_matrices.append([
                 [fourier.inner_product(self.potential[k:k+1], fourier.product(s, t))
                  for t in self.scalars] for s in self.scalars])
+
+        # Precompute local derivative terms in the Fourier/configuration block.
         self.fm_first = []
         for k, g in zip(self.circles, self.gminus):
             # Integration by parts leaves a finite pairing with exact Gamma.
             self.fm_first.append(-self.pairing_matrices[k]*real_coefficients(
                 fourier.differentiate(g), self.pairing_degree))
+
+        # Record the largest H2 input error and initialise running DtN errors.
         self.max_frame_error = max(upper(norm([e[0], arb(2).sqrt()*e[1], e[2]]))
                                    for e in self.frame_errors)
         self.max_fourier_error, self.max_moduli_error = arb(0), arb(0)
 
     def target(self, i):
-        """The polynomial G phi_i or alpha_tilde_j*h_tilde+beta_tilde_j*P'."""
+        """Return the polynomial DtN input selected by column index i.
+
+        For a Fourier column (i < self.nf), return G phi_i.
+        For a configuration column, set j=i-self.nf and return
+        alpha_tilde_j*h_tilde+beta_tilde_j*P', using the base h_tilde.
+
+        Args:
+            i: Zero-based integer with 0 <= i < self.nf+self.nm. Fourier
+                columns come first, followed by configuration columns in
+                the order of free; rotation columns are excluded.
+
+        Returns:
+            An Acb Fourier array of shape (self.b, 2*M+1, 3), where M is
+            the returned polynomial's degree. Modes are ordered -M,...,M;
+            coefficients vanish outside the selected boundary circle.
+        """
         if i < self.nf:
             k, a, m = self.labels[i]
             local = fourier.scalar_times(self.scalars[m], self.frame["G"][k:k+1, :, :, a])
@@ -149,25 +265,60 @@ class Assembly:
         return result
 
     def input_error(self, i):
-        """The H2 input error in prop:DtN-error; zero for moduli inputs."""
+        """Bound the H2 error of target(i) as an input to the DtN estimate.
+
+        Args:
+            i: Zero-based column index with 0 <= i < self.nf+self.nm,
+                using the same ordering as target.
+
+        Returns:
+            A scalar Arb upper bound for ||Gamma phi_i-target(i)||_H2
+            for Fourier columns. For configuration columns, returns zero:
+            the DtN input certified at this step is target(i) itself.
+            Errors from replacing the exact configuration data by this
+            polynomial are accounted for in consume.
+
+        See prop:DtN-error.
+        """
         if i >= self.nf:
             return arb(0)
         e = self.frame_errors[i]
         return norm([e[0], arb(2).sqrt()*e[1], e[2]])
 
     def consume(self, i, column):
-        """Fill A and return this column's polynomial and L2 error for B*.
+        """Update entries of A and return a polynomial approximation for B*.
 
-        The error formulas are eqn:fourier-fourier-calculation,
-        lem:configuration-linearisation and eqn:B-Fourier-columns /
-        eqn:B-moduli-columns. An H1 DtN error also bounds the L2 error.
-        All B* products retain their full degree before the high projection.
+        Updates symmetric entries of self.A and the running DtN error maxima.
+
+        Args:
+            i: Zero-based column index with 0 <= i < self.nf+self.nm,
+                using the same ordering as target.
+            column: Dictionary from dtn_approximation using target(i) and
+                input_error(i). h_tilde is an Acb Fourier array of shape
+                (self.b, 2*H+1, 3), in modes -H,...,H, with H <= dtn_N.
+                error_H1 is a scalar Arb upper bound for the H1 error in
+                approximating Lambda_c0(Gamma phi_i) for Fourier columns,
+                or Lambda_c0(target(i)) for configuration columns.
+
+        Returns:
+            Tuple (polynomial, error). polynomial is an Acb Fourier array
+            of shape (self.b, 2*M+1, 2), in modes -M,...,M, retaining the
+            full degree M of the products. error is a scalar Arb upper
+            bound for the L2 difference between the i-th B* column and
+            (Id-Pi_N)polynomial. The caller applies this high-mode projection.
+
+        See eqn:fourier-fourier-calculation, lem:configuration-linearisation,
+        eqn:B-Fourier-columns and eqn:B-moduli-columns.
         """
+        # This column's DtN approximation and its H1 error.
         h_tilde, error = column["h_tilde"], column["error_H1"]
         G = self.frame["G"]
         if i < self.nf:
+            # Fourier column.
             self.max_fourier_error = max(self.max_fourier_error, error)
             k, a, m = self.labels[i]
+
+            # A: Fourier/Fourier entries; enclose the upper triangle and reflect.
             for l in range(self.b):
                 pairings = self.pairing_matrices[l]*real_coefficients(h_tilde[l:l+1], self.pairing_degree)
                 for component in range(2):
@@ -181,6 +332,8 @@ class Assembly:
                             entry_error += self.product_norms[m][mode]*(
                                 self.base["error_H1"]+self.h_tilde_sup*self.errors[0])
                         self.A[i, j] = self.A[j, i] = arb(central, upper(entry_error))
+
+            # A: Fourier/configuration entries and their symmetric counterparts.
             local_phi = self.target(i)[k:k+1]
             phi_prime_norm = fourier.Hs_norm(fourier.differentiate(local_phi))+self.frame_errors[i][1]
             h_tilde_norm = fourier.Hs_norm(h_tilde)
@@ -193,20 +346,29 @@ class Assembly:
                     +(bv*phi_prime_norm+av*h_tilde_norm)*self.base["error_H1"]
                     +error*(self.gplus_norms[j]+av*self.base["error_H1"]+bv*self.errors[1]))
                 self.A[i, self.nf+j] = self.A[self.nf+j, i] = arb(central, upper(entry_error))
+
+            # A: Fourier/rotation entries and their symmetric counterparts.
             for j in range(3):
                 rho = self.frame["coefficients"][k:k+1, :, j, 1-a]
                 value = (-1 if a == 0 else 1)*fourier.inner_product(self.scalars[m], rho)
                 self.A[i, self.nf+self.nm+j] = self.A[self.nf+self.nm+j, i] = value
+
+            # B*: Fourier column polynomial, before high-mode projection.
             polynomial = _project_frame(G, h_tilde)
             correction = fourier.product(self.potential[k:k+1], self.scalars[m])
             degree = max(fourier.degree(polynomial), fourier.degree(correction))
             polynomial = fourier.pad(polynomial, degree)
             polynomial[k:k+1, :, a] -= fourier.pad(correction, degree)
+
+            # L2 error bound for the projected B* column.
             B_error = upper(error+_sup(h_tilde)*self.frame_error+_sup(self.scalars[m])*(
                 self.base["error_H1"]+self.h_tilde_sup*self.errors[0]))
         else:
+            # Configuration column.
             j = i-self.nf
             self.max_moduli_error = max(self.max_moduli_error, error)
+
+            # A: configuration/configuration entries; upper triangle and reflection.
             for l in range(j+1):
                 k = self.circles[l]
                 central = fourier.inner_product(self.gplus[l], h_tilde[k:k+1])
@@ -221,17 +383,36 @@ class Assembly:
                 entry_error = (K*(2*self.pair+self.pair_error)*self.pair_error
                                +self.gplus_norms[l]*error)
                 self.A[self.nf+l, self.nf+j] = self.A[self.nf+j, self.nf+l] = arb(central, upper(entry_error))
+
+            # B*: configuration column polynomial, before high-mode projection.
             local = -fourier.differentiate(self.gminus[j])
             degree = max(fourier.degree(local), fourier.degree(h_tilde))
             H = -fourier.pad(h_tilde, degree)
             k = self.circles[j]
             H[k:k+1] += fourier.pad(local, degree)
             polynomial = _project_frame(G, H)
+
+            # L2 error bound for the projected B* column.
             B_error = upper(error+_sup(H)*self.frame_error+(2+self.C_1)*(
                 self.velocity[j]+self.velocity_prime[j])*self.pair_error)
         return polynomial, B_error
 
     def rotation_columns(self):
+        """Generate polynomial approximations for the three rotation columns of B*.
+
+        Args:
+            None.
+
+        Returns:
+            A generator yielding three (polynomial, error) pairs in coordinate
+            axis order. polynomial is an Acb Fourier array of shape
+            (self.b, 2*F+1, 2), where F is the degree of G, in modes -F,...,F.
+            error is a scalar Arb upper bound for the L2 difference between
+            the corresponding B* column and (Id-Pi_N)polynomial. The caller
+            applies this high-mode projection.
+
+        See eqn:B-rotation-columns.
+        """
         G = self.frame["G"]
         for j in range(3):
             yield np.stack([-G[:, :, j, 1], G[:, :, j, 0]], axis=2), self.frame_error
@@ -261,6 +442,7 @@ class HighColumnNorms:
             for a in range(f.shape[2]):
                 for n in range(self.N+1, M+1):
                     value = f[k, M+n, a]
+                    # complex-to-real Fourier coefficient conversion
                     for kind, part in enumerate((value.real, value.imag)):
                         entry = upper(2*arb.pi().sqrt()*part.abs_upper())
                         row = (k, a, n, kind)
@@ -278,11 +460,32 @@ class HighColumnNorms:
 
 
 def bound_C(base, geometry, C_1, N):
-    """High-block coercivity by comparison with Lambda_dec, whose modes exceed N.
+    """Certify coercivity and an inverse norm bound for the high-mode block C.
 
-    Return a lower endpoint for C and an upper endpoint for ||C^-1||.
-    The commutator and Sobolev constants are those in
-    prop:fourier-products-commutators.
+    Checks that the computed coercivity bound is strictly positive.
+
+    Args:
+        base: Dictionary from dtn_approximation for gamma0, containing
+            h_tilde, an Acb Fourier array of shape (b, 2*M+1, 3) in modes
+            -M,...,M, and error_H1, a scalar Arb upper bound for
+            ||Lambda_c0 gamma0-h_tilde||_H1.
+        geometry: Dictionary from boundary_bounds for the same gamma0.
+            Gamma_second_L2_max is a scalar Arb upper bound for
+            max_k ||Gamma_k''||_L2, using the Frobenius norm on each circle.
+        C_1: Scalar Arb upper bound for
+            ||Lambda_c0-Lambda_dec||_(L2->H1), from collar_bound.
+        N: Non-negative integer Fourier cutoff; C acts on modes |n| > N.
+
+    Returns:
+        A dictionary of scalar Arb endpoints:
+        commutator_L2: Upper bound for the L2->L2 norm of the map
+            v -> Lambda_dec(Gamma v)-Gamma Lambda_dec(v).
+        potential_Linfinity: Upper bound for ||Lambda_c0 gamma0||_Linfinity.
+        C_lower: Positive lower bound satisfying
+            <Cv,v>_L2 >= C_lower*||v||_L2^2 on the high-mode subspace.
+        C_inverse_bound: Upper bound for ||C^-1||_(L2->L2) on that subspace.
+
+    See eqn:linearisation-C-bound and prop:fourier-products-commutators.
     """
     c_infinity = (1/(2*arb.pi().tanh())).sqrt()
     commutator = upper((arb.pi()/6).sqrt()*geometry["Gamma_second_L2_max"])
@@ -294,12 +497,31 @@ def bound_C(base, geometry, C_1, N):
 
 
 def schur_bound(inverse, B, C_inverse):
-    """prop:L2-inverse-bound: use the positive spectral edge of A^-1.
+    """Bound the inverses of the Schur complement and the full linearisation.
 
-    B C^-1 B* is positive semidefinite. Along A-t B C^-1 B*, negative
-    eigenvalues stay at least as far from zero, while positive eigenvalues
-    stay >= 1/max(sigma(A^-1))-||B||^2||C^-1||. Thus the large negative
-    inverse eigenvalue does not enter the Schur smallness condition.
+    Norms use L2 on boundary components and Euclidean norms on finite
+    coordinates. Checks positivity of the largest eigenvalue of A^-1
+    and that the computed Schur parameter is strictly below one.
+
+    Args:
+        inverse: Dictionary from inverse_A_bound, with scalar endpoints
+            convertible to Arb. A_inverse_bound bounds ||A^-1||;
+            A_inverse_max_eigenvalue_lower and
+            A_inverse_max_eigenvalue_upper bound its largest eigenvalue.
+        B: Non-negative scalar Arb upper bound for ||B||, equivalently ||B*||.
+        C_inverse: Non-negative scalar Arb upper bound for ||C^-1||,
+            for a strictly positive high-mode block C, as certified by bound_C.
+
+    Returns:
+        A dictionary of scalar Arb endpoints:
+        schur_eta: Upper bound for
+            lambda_max(A^-1)*||B||^2*||C^-1||, checked to be less than one.
+        schur_margin: Positive lower bound for 1-schur_eta.
+        schur_inverse_bound: Upper bound for ||(A-B C^-1 B*)^-1||.
+        q0: Upper bound for the inverse norm of the full block operator
+            L=[[A,B],[B*,C]] in the product L2/Euclidean norm.
+
+    See prop:L2-inverse-bound.
     """
     positive = arb(inverse["A_inverse_max_eigenvalue_upper"])
     assert arb(inverse["A_inverse_max_eigenvalue_lower"]) > 0
@@ -312,12 +534,42 @@ def schur_bound(inverse, B, C_inverse):
 
 
 def a_priori_bound(base, geometry, collar, alpha_tilde, beta_tilde):
-    """lem:a-priori-estimate, with the manuscript's product Sobolev norms.
+    """Compute the a priori coefficient kappa and its supporting norm bounds.
 
-    h0=Lambda gamma0 is bounded in H1 by its certified approximation, and
-    in H2 by Lambda_dec gamma0+(Lambda_c-Lambda_dec)gamma0. On each circle
-    |gamma0|=1. The rotation column square sum is
-    ||Gamma||_H1^2=4*pi*b+||Gamma'||_L2^2.
+    Args:
+        base: Dictionary from dtn_approximation for gamma0, containing
+            h_tilde, an Acb Fourier array of shape (b, 2*M+1, 3) in modes
+            -M,...,M, and error_H1, a scalar Arb upper bound for
+            ||Lambda_c0 gamma0-h_tilde||_H1.
+        geometry: Dictionary from boundary_bounds for the same gamma0,
+            supplying scalar Arb norm bounds Gamma_prime_Linf,
+            Gamma_second_Linf, Gamma_second_L2_max, Gamma_prime_L2,
+            gamma_prime_Linf and gamma_prime_H2. Frame norms use the
+            Frobenius norm; L2 and H2 norms combine all circles except
+            Gamma_second_L2_max, which bounds max_k ||Gamma_k''||_L2.
+        collar: Dictionary from collar_bound for c0. C_1 and C_2 are scalar
+            Arb upper bounds for Lambda_c0-Lambda_dec from L2 to H1 and H2,
+            respectively.
+        alpha_tilde, beta_tilde: Acb Fourier arrays from
+            scaled_configuration_velocities, each of shape (n_free, b, 3),
+            with axes (free direction, circle, mode) and modes -1,0,1.
+            They enclose normal and tangential velocities divided by sin(r_k)
+            at c0, in the same free-coordinate order.
+
+    Returns:
+        A dictionary of scalar Arb upper endpoints:
+        h0_H1, h0_H2: Bounds for ||Lambda_c0 gamma0||_H1 and
+            ||Lambda_c0 gamma0||_H2, respectively.
+        Svv_minus_Lambda_dec_H1_bound: Bound for
+            ||S_vv-Lambda_dec||_(H1->H1).
+        Svmu_rho_H1_bound: Bound for ||(S_vmu,rho)||_(R^(n_free+3)->H1),
+            using the Euclidean norm on configuration and rotation coordinates.
+        kappa: Coefficient satisfying
+            ||x||_X <= 2*||Lx||_Y + kappa*||x||_H. The spaces X, Y and H
+            use H2, H1 and L2 on the boundary component, respectively,
+            and Euclidean norms on the finite components.
+
+    See lem:a-priori-estimate and eqn:a-priori-kappa.
     """
     C_1, b = collar["C_1"], len(base["h_tilde"])
     c_infinity = (1/(2*arb.pi().tanh())).sqrt()
@@ -346,29 +598,37 @@ def a_priori_bound(base, geometry, collar, alpha_tilde, beta_tilde):
 
 
 def run_certificate(case):
+    # Load the case and set the interval arithmetic precision.
     settings = load_settings(case)
     ctx.prec = settings["precision"]
     ctx.threads = 4
     choices = settings["linear"]
     candidate = FOLDER / f"input_data/{case}_candidate.json"
     c0, P = load_candidate(candidate)
-    collar = appendix.collar_bound(c0, arb(settings["omega"]))
+
+    # Certify the collar, normalisation error and base DtN approximation.
+    collar = appendix.collar_bound(c0, settings["omega"])
     normalization = appendix.normalization_errors(P)
     field = load_mfs(FOLDER / f"input_data/{case}_mfs.json")
     mfs = mfs_fourier_coefficients(c0, field, settings["N"])
     tails = appendix.mfs_tail_bounds(field, mfs["q"], mfs["caps"], settings["N"])
     base = appendix.dtn_approximation(P, normalization["gamma0_minus_P_H2"],
                                      collar["C_1"], mfs, tails)
+
+    # Certify the boundary geometry and frame approximation.
     print("Certifying the boundary and frame", flush=True)
     geometry = boundary_bounds(P, settings["subdivisions"])
     frame = frame_approximation(P, choices["frame_degree"], choices["frame_samples"],
                                 coefficient_degree=choices["frame_coefficient_degree"],
-                                strip_width=choices["frame_strip_width"])
+                                subdivisions=choices["frame_subdivisions"])
+
+    # Prepare the finite matrix pairings and MFS fitting data.
     assembly = Assembly(P, base, normalization, frame, settings["free_coordinates"],
                         c0, collar["C_1"], settings["omega"], choices["N"], choices["dtn_N"])
     print("Preparing the MFS fitting inverse", flush=True)
     fitter = MFSFitter(c0, choices["fit_degree"], choices["fit_ratio"], choices["dtn_N"])
 
+    # Assemble A one input at a time and accumulate the norm bound for B.
     high_columns = HighColumnNorms(choices["N"])
     for i in range(assembly.nf+assembly.nm):
         phi = assembly.target(i)
@@ -382,24 +642,33 @@ def run_certificate(case):
         del phi, field, mfs, column, polynomial
         if (i+1) % 25 == 0:
             print("Columns", i+1, "/", assembly.nf+assembly.nm, flush=True)
+
+    # Include the three rotation columns in the bound for B.
     for polynomial, error in assembly.rotation_columns():
         high_columns.add(polynomial, error)
     bounds = high_columns.bounds()
     del fitter, high_columns, polynomial
-    print("Certifying the inverse with INTLAB", flush=True)
-    inverse = inverse_A_bound(assembly.A, FOLDER / f"results/linear/{case}")
+
+    # Certify A^-1, then bound C and the Schur complement.
+    inverse = inverse_A_bound(assembly.A, case)
     bounds.update(bound_C(base, geometry, collar["C_1"], choices["N"]))
     bounds.update(schur_bound(inverse, bounds["B_bound"], bounds["C_inverse_bound"]))
     # This margin is a chosen development target, not a theorem's hypothesis.
     assert bounds["schur_eta"] < arb(choices["schur_eta_target"])
+
+    # Compute the a priori coefficient for the stronger inverse estimate.
     bounds.update(a_priori_bound(base, geometry, collar,
                                 assembly.alpha_tilde, assembly.beta_tilde))
+
+    # Collect diagnostic bounds and the final strong inverse bound q.
     bounds.update(frame_error_H2=assembly.max_frame_error,
                   fourier_DtN_error_H1=assembly.max_fourier_error,
                   moduli_DtN_error_H1=assembly.max_moduli_error,
                   base_DtN_error_H1=base["error_H1"],
                   entry_radius=max(upper(x.rad()) for x in assembly.A.flat))
     bounds["q"] = upper(2+bounds["kappa"]*bounds["q0"])
+
+    # Save the bounds, input hashes and basis order for the certificate record.
     result = {
         "settings": settings,
         "inputs_sha256": input_hashes(case),

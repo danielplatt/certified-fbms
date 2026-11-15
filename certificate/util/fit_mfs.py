@@ -15,12 +15,32 @@ from .mfs import (evaluate_mfs, fourier_kernels, mfs_from_data,
 
 
 class MFSFitter:
-    """Reuse one approximate inverse for successive vector-valued inputs.
+    """Construct MFS fields approximating vector-valued Fourier boundary data.
+    fit(phi) returns a field with zero total charge and rigorous Fourier
+    enclosures of its boundary trace and DtN difference through mode N.
+    tail_bounds(field) bounds the L2 trace tail and H1 DtN difference tail
+    beyond N. No comparison between the input phi and the fitted field takes
+    place here.
 
-    There are 2*fit_degree+1 sources in each cap. Interpolation uses the real
-    orthonormal Fourier coefficients through fit_degree. The unknowns are the
-    constant and all but the final charge; that charge is their negative sum.
-    Each call to fit stores only its own charges and Fourier coefficients.
+    The source geometry, approximate fitting inverse and precomputed tail
+    weights are reused across inputs.
+
+    The approximating field is produced using Fourier coefficient interpolation.
+    No theoretical guarantees of interpolation are used and other implementation
+    choices are possible.
+
+    Args:
+        c0: Configuration dictionary from candidate_geometry. The Arb arrays
+            p, e1 and e2 have shape (b, 3): unit cap centres and orthonormal
+            tangent frames. Angular radii r have shape (b,), in radians.
+        fit_degree: Positive integer cutoff for the Fourier coefficients
+            used in interpolation; also sets 2*fit_degree+1 sources per cap.
+        fit_ratio: Scalar convertible to Arb, strictly between zero and one.
+            Source circles are chosen at angular distance
+            2*atan(fit_ratio*tan(r_k/2)) from each cap centre p_k.
+        N: Non-negative integer Fourier cutoff for the certified MFS trace,
+            DtN difference and tail bounds. Inputs passed to fit must have
+            Fourier degree at most N.
     """
 
     def __init__(self, c0, fit_degree, fit_ratio, N):
@@ -47,6 +67,8 @@ class MFSFitter:
         identity = arb_mat(self.count, self.count)
         for l in range(self.count):
             identity[l, l] = 1
+
+        # Approximately maps target Fourier coefficients to MFS coefficients.
         self.inverse = matrix.solve(identity, algorithm="approx").mid()
         del matrix, identity
         self.tail_weights = tail_weights(self.q, self.caps, self.N)
@@ -58,6 +80,7 @@ class MFSFitter:
         for k in range(self.b):
             trace, _ = fourier_kernels(self.q[k], self.logarithms[k],
                                        self.caps != k, self.fit_degree)
+            # complex-to-real Fourier coefficient conversion
             for n in range(self.fit_degree+1):
                 rows = [(0, (2*arb.pi()).sqrt(), False)] if n == 0 else [
                     (2*n-1, 2*root_pi, False), (2*n, -2*root_pi, True),
@@ -81,6 +104,7 @@ class MFSFitter:
         assert M <= self.N
         rhs = arb_mat(self.count, dimension)
         root_pi = arb.pi().sqrt()
+        # complex-to-real Fourier coefficient conversion
         for k in range(self.b):
             row = k*(2*self.fit_degree+1)
             for j in range(dimension):

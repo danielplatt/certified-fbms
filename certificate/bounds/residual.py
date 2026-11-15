@@ -31,7 +31,7 @@ def compute_residual(c0, P, free_coordinates, field, settings):
     assert N >= M
 
     # cor:decoupled-explicit-bounds; lem:normalization-trace-errors.
-    collar = collar_bound(c0, arb(settings["omega"]))
+    collar = collar_bound(c0, settings["omega"])
     C_1 = collar["C_1"]
     normalization = normalization_errors(P)
     gamma0_minus_P_H2 = normalization["gamma0_minus_P_H2"]

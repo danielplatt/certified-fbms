@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def binary64_enclosure(A):
-    """Enclose every Arb entry by binary64 endpoints, including subnormals."""
+    """Enclose every Arb entry by binary64 endpoints."""
     A = np.asarray(A, dtype=object)
     low, high = np.empty(A.shape), np.empty(A.shape)
     for index in np.ndindex(A.shape):
-        x = arb(A[index])
+        x = A[index]
         a, b = x.lower(), x.upper()
         low[index], high[index] = float(a), float(b)
         assert np.isfinite(low[index]) and np.isfinite(high[index])
@@ -28,14 +28,24 @@ def binary64_enclosure(A):
     return low, high
 
 
-def inverse_A_bound(A, folder):
+def inverse_A_bound(A, case):
     """Certify the inverse norm and largest eigenvalue with INTLAB.
 
     The .mat files retain the full interval input and the exact binary64
-    symmetric approximate inverse. Returned floats are exact dyadic endpoints;
-    names ending in ``lower`` denote lower bounds, all others upper bounds.
+    symmetric approximate inverse in certificate/results/linear/<case>.
+
+    Args:
+        A: Square symmetric array of Arb entries enclosing the finite matrix.
+        case: Case identifier, such as "b61", used to select the output folder.
+
+    Returns:
+        A dictionary containing dimension and scalar bounds for the inverse
+        norm, largest inverse eigenvalue and verification diagnostics.
+        Returned floats are exact dyadic endpoints; names ending in "lower"
+        denote lower bounds, all other bounds are upper endpoints.
     """
-    folder = Path(folder).resolve()
+    print("Certifying the inverse with INTLAB", flush=True)
+    folder = (ROOT / f"certificate/results/linear/{case}").resolve()
     folder.mkdir(parents=True, exist_ok=True)
     input_path, output_path = folder / "A_enclosure.mat", folder / "A_inverse.mat"
     low, high = binary64_enclosure(A)
@@ -51,5 +61,5 @@ def inverse_A_bound(A, folder):
              "J_max_eigenvalue_lower", "J_max_eigenvalue_upper",
              "A_inverse_error_bound", "A_inverse_max_eigenvalue_lower",
              "A_inverse_max_eigenvalue_upper")
-    return {**{name: float(result[name].item()) for name in names},
+    return {**{name: result[name].item() for name in names},
             "dimension": int(result["dimension"].item())}

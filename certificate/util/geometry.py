@@ -83,7 +83,7 @@ def configuration_velocities(c0, free_coordinates):
       3*k:   alpha = -cos(theta), beta = -cos(r_k) sin(theta);
       3*k+1: alpha = -sin(theta), beta =  cos(r_k) cos(theta);
       3*k+2: alpha = -sin(r_k),   beta = 0.
-    The corresponding weights are csc(r_k), csc(r_k), 1. Coordinates have
+    The corresponding weights are 1/sin(r_k), 1/sin(r_k), 1. Coordinates have
     unit tangent displacement or unit log(tan(r_k/2)) displacement. All other
     circles have zero velocity. Arrays have axes (coordinate,circle,mode),
     with modes -1,0,1. The ordered coordinate list is supplied by the caller.
@@ -114,13 +114,14 @@ def configuration_velocities(c0, free_coordinates):
 def scaled_configuration_velocities(c0, free_coordinates):
     """Return alpha_tilde, beta_tilde and their mu derivatives at c0.
 
-    The centre chart is (p+a*e1+b*e2)/sqrt(1+a^2+b^2), the radius chart is
+    The centre chart is (p+a1*e1+a2*e2)/sqrt(1+a1^2+a2^2), the radius chart is
     2*atan(exp(s)*tan(r/2)), and frames follow the shortest spherical rotation.
 
-    In this chart the moving-frame components of p_a,p_b have zero first
-    derivatives at 0. The frame spin is <(e1)_a,e2>=b/2+O(a^2+b^2) and
-    <(e1)_b,e2>=-a/2+O(a^2+b^2). These give the constant mixed derivatives
-    of beta_tilde; its remaining derivatives come from cot(r) and csc(r).
+    In this chart the moving-frame components of p_a1,p_a2 have zero first
+    derivatives at 0. The frame spin is <(e1)_a1,e2>=a2/2+O(a1^2+a2^2) and
+    <(e1)_a2,e2>=-a1/2+O(a1^2+a2^2). These give the constant mixed derivatives
+    of beta_tilde; its remaining derivatives come from cos(r)/sin(r) and
+    1/sin(r).
 
     Args:
         c0: Dictionary from candidate_geometry. The arrays p, e1 and e2
@@ -141,6 +142,8 @@ def scaled_configuration_velocities(c0, free_coordinates):
         Thus d_alpha_tilde[i, j] differentiates alpha_tilde[i] in free
         direction j at c0.
         Both direction axes follow free_coordinates; modes are ordered -1,0,1.
+
+    See eqn:configuration-local-coordinates.
     """
     alpha_tilde, beta_tilde, _ = configuration_velocities(c0, free_coordinates)
     for k, r in enumerate(c0["r"]):

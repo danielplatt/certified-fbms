@@ -109,7 +109,7 @@ def boundary_normalization_bounds(gamma0_H2, Gamma_H2, r):
         gamma_H2: Upper bound for ||gamma_v||_H2.
         D_v_gamma_H2: Upper bound for ||D_v gamma_v||_H2.
 
-    See prop:boundary-normalization.
+    See lem:boundary-normalization.
     """
     c_infinity = (1/(2*arb.pi().tanh())).sqrt()
     assert r >= 0 and 8*c_infinity*r <= 1

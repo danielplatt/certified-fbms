@@ -77,6 +77,7 @@ def inner_product(left, right):
     assert left.shape[0] == right.shape[0] and left.shape[2:] == right.shape[2:]
     N = min(degree(left), degree(right))
     a, b = truncate(left, N), truncate(right, N)
+    # Constant basis elements can be Arb; promote them before conjugating.
     value = sum((acb(x).conjugate()*y for x, y in zip(a.flat, b.flat)), acb(0))
     assert value.imag.contains(0)
     return 2*arb.pi()*value.real
@@ -135,7 +136,7 @@ def integrate(f):
     constant = f[:, degree(f)]
     result = np.empty(constant.shape, dtype=object)
     for index in np.ndindex(result.shape):
-        value = acb(constant[index])
+        value = constant[index]
         assert value.is_finite() and value.imag.contains(0)
         result[index] = 2*arb.pi()*value.real
     return result
@@ -170,7 +171,7 @@ def evaluate(f, theta):
     N = degree(f)
     result = np.empty((len(f), *f.shape[2:]), dtype=object)
     for index in np.ndindex(result.shape):
-        result[index] = acb(f[(index[0], N, *index[1:])]).real
+        result[index] = f[(index[0], N, *index[1:])].real
     phase = acb(theta.cos(), theta.sin())
     power = acb(1)
     for n in range(1, N+1):

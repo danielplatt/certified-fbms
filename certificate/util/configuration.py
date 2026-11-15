@@ -7,10 +7,19 @@ from .arithmetic import norm, upper
 
 
 class _Jet:
-    """A scalar interval with its first two derivatives in (a, b, s).
+    """Interval enclosures of a scalar function's value, gradient and Hessian.
 
-    The Hessian stores ordinary derivatives, without Taylor factorials.
-    Only the product and scalar chain rules are needed for the circle chart.
+    Derivatives use the local coordinates (a1, a2, s) of one cap. The
+    coordinates a1 and a2 move its centre in the reference tangent directions;
+    s is the change in log(tan(r/2)) from the reference radius.
+
+    value is an Arb enclosure of the function's value. gradient and hessian
+    are NumPy arrays of Arb enclosures with shapes (3,) and (3, 3), holding
+    first and second partial derivatives over the same coordinate box.
+    Both derivative axes follow (a1, a2, s). The Hessian includes mixed
+    derivatives and stores ordinary derivatives, without Taylor factorials.
+
+    See eqn:configuration-local-coordinates.
     """
 
     def __init__(self, value, gradient=None, hessian=None):
@@ -84,34 +93,51 @@ class _Jet:
 
 
 def _scaled_velocity_coefficients(radius, coordinates):
-    """Jets of alpha_tilde, beta_tilde, in the real basis (1, cos, sin).
+    """Jets of the coefficients of alpha_tilde and beta_tilde in the real
+    basis (1, cos(theta), sin(theta)).
 
-    Rows are the three coordinate velocities. If u=sqrt(1+a²+b²), the
-    moving-frame components of p_a,p_b form
-        M = I/u - (a,b)(a,b)^T / (u²(u+1)).
+    For one cap and a configuration velocity, the normalised velocities are
+        alpha_tilde(theta) = (-r_dot - <p_dot,e1>*cos(theta)
+                              - <p_dot,e2>*sin(theta)) / sin(r),
+        beta_tilde(theta) = cos(r)/sin(r) * (<p_dot,e2>*cos(theta)
+                             - <p_dot,e1>*sin(theta)) + <e1_dot,e2>.
+    Here r and e1,e2 belong to the current cap and transported frame; dots
+    denote derivatives along the configuration variation. The argument
+    radius is the reference radius r(0).
+
+    Rows correspond to unit variations of a1, a2, s, respectively.
+    If u=sqrt(1+a1²+a2²), the moving-frame components of p_a1,p_a2 form
+        M = I/u - (a1,a2)(a1,a2)^T / (u²(u+1)).
     Parallel transport of the frame along the shortest spherical geodesic
-    gives the frame-spin one-form (b da-a db)/(u(u+1)). The radius coordinate
-    satisfies tan(r(s)/2)=exp(s)tan(r(0)/2), so r_s/sin(r)=1.
+    gives the frame-spin one-form (a2 da1-a1 da2)/(u(u+1)). The radius
+    coordinate satisfies tan(r(s)/2)=exp(s)tan(r(0)/2), so r_s/sin(r)=1.
+
+    For the velocity formulas, see eqn:normal-velocity-fourier and
+    eqn:tangential-velocity-fourier, with the normalisation in
+    lem:DtN-derivative. For the chart, see eqn:configuration-local-coordinates.
     """
-    a, b, s = [_Jet.variable(value, i)
-               for i, value in enumerate(coordinates)]
-    u = (1 + a*a + b*b).sqrt()
+    a1, a2, s = [_Jet.variable(value, i)
+                 for i, value in enumerate(coordinates)]
+    u = (1 + a1*a1 + a2*a2).sqrt()
     denominator = u*u*(u + 1)
-    M = [[1/u - a*a/denominator, -a*b/denominator],
-         [-a*b/denominator, 1/u - b*b/denominator]]
-    spin = [b/(u*(u + 1)), -a/(u*(u + 1))]
+    M = [[1/u - a1*a1/denominator, -a1*a2/denominator],
+         [-a1*a2/denominator, 1/u - a2*a2/denominator]]
+    spin = [a2/(u*(u + 1)), -a1/(u*(u + 1))]
+    # t = tan(r(s)/2); the half-angle identities give sin(r(s)), cos(r(s)).
     t = s.exp() * (radius/2).tan()
-    csc = (t + 1/t)/2
-    cot = (1/t - t)/2
+    sin_r = 2*t/(1 + t*t)
+    cos_r = (1 - t*t)/(1 + t*t)
 
     alpha_tilde = np.asarray([[_Jet(0) for _ in range(3)] for _ in range(3)],
                              dtype=object)
     beta_tilde = np.asarray([[_Jet(0) for _ in range(3)] for _ in range(3)],
                             dtype=object)
     for i in range(2):
-        alpha_tilde[i, 1], alpha_tilde[i, 2] = -csc*M[0][i], -csc*M[1][i]
+        alpha_tilde[i, 1] = -M[0][i] / sin_r
+        alpha_tilde[i, 2] = -M[1][i] / sin_r
         beta_tilde[i, 0] = spin[i]
-        beta_tilde[i, 1], beta_tilde[i, 2] = cot*M[1][i], -cot*M[0][i]
+        beta_tilde[i, 1] = cos_r*M[1][i] / sin_r
+        beta_tilde[i, 2] = -cos_r*M[0][i] / sin_r
     alpha_tilde[2, 0] = _Jet(-1)
     return alpha_tilde, beta_tilde
 
@@ -131,24 +157,37 @@ def _derivative_tensors(coefficients, directions):
 
 
 def configuration_bounds(c0, free_coordinates, r_star):
-    """prop:configuration-bounds: a common C_c on the parameter ball.
+    """Bound normalised boundary velocities and their configuration derivatives.
 
-    Each circle uses a three-dimensional interval box containing its part of
-    |mu|<=r_star. Fixed coordinates stay zero. For derivative orders 0, 1, 2,
-    sum the Frobenius norms of the real (1,cos,sin) coefficient tensors.
-    Cauchy--Schwarz bounds their contractions with unit parameter directions;
-    the triangle inequality bounds the supremum over theta. Taking a maximum
-    over circles also bounds the supremum over Xi, without a factor of b.
+    In manuscript notation, alpha_tilde(mu, h) and beta_tilde(mu, h) are the
+    velocities at configuration mu in direction h. Derivatives below are
+    with respect to mu, holding h fixed. All bounds are uniform for
+    |mu| <= r_star, with fixed coordinates zero.
 
-    The maxima for alpha_tilde and beta_tilde are taken separately before
-    addition, since their largest values may occur on different circles.
-    The maximum over derivative orders gives the uniform bounds and, by the
-    mean-value formula on the parameter ball, both Lipschitz bounds in the
-    proposition.
+    Args:
+        c0: Reference configuration dictionary; r contains the b angular
+            radii as Arb entries, shape (b,).
+        free_coordinates: Ordered sequence of free raw-coordinate indices.
+            For zero-based cap k, indices 3*k, 3*k+1, 3*k+2 select a1, a2, s.
+        r_star: Non-negative scalar convertible to Arb; the Euclidean
+            configuration-parameter radius.
 
-    Returned tensor bounds have axes (derivative order, circle). They are
-    upper endpoints, as is C_c; the two derivative orders include only the
-    selected coordinates, in the supplied ordering.
+    Returns:
+        A dictionary of Arb upper endpoints:
+        C_c: Common bound for the velocities, their first configuration
+            derivatives, and their respective Lipschitz constants, with
+            unit velocity and differentiation directions.
+        C_c_by_order: NumPy array of shape (3,), for configuration derivative
+            orders 0, 1, 2. Each entry is the largest alpha_tilde bound plus
+            the largest beta_tilde bound over all circles.
+        alpha_tilde_tensor_bounds, beta_tilde_tensor_bounds: NumPy arrays
+            of shape (3, b), with axes (configuration derivative order,
+            circle). Each entry bounds the Linfinity norm after contraction
+            against unit free-coordinate directions, using the sum of the
+            Frobenius norms of the three Fourier coefficient tensors.
+            Circles with no free coordinates have zero entries.
+
+    See lem:configuration-bounds.
     """
     r_star = arb(r_star)
     assert r_star >= 0
