@@ -4,15 +4,14 @@ import json
 
 from flint import arb, ctx
 
-from certificate.util.arithmetic import record, upper
+from certificate.util.arithmetic import endpoint, record, upper
 from certificate.util.input import FOLDER, input_hashes, load_settings
 
 
 def bound(filename, name):
     """Read a rigorous upper endpoint, rather than its rounded display."""
     result = json.loads((FOLDER / "results" / filename).read_text())
-    mantissa, exponent = result["bounds"][name]["upper_dyadic"]
-    return arb((int(mantissa), exponent))
+    return endpoint(result, name)
 
 
 def contraction_bounds(epsilon, q, r, K):

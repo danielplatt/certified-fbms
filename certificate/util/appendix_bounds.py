@@ -266,6 +266,12 @@ def trace_mismatch(phi, mfs, tails):
             "phi_minus_f_tilde_L2": norm([finite, tails["f_tilde_tail_L2"]])}
 
 
+def dtn_polynomial(phi, mfs):
+    """Return Lambda_dec phi plus the fitted DtN correction through the MFS cutoff."""
+    correction = mfs["Pi_N_DtN_difference_f_tilde"]
+    return fourier.pad(fourier.Lambda_dec(phi), fourier.degree(correction)) + correction
+
+
 def dtn_approximation(phi, f_minus_phi_H2, C_1, mfs, tails):
     """Approximate the rescaled DtN action on a boundary function f.
 
@@ -303,14 +309,12 @@ def dtn_approximation(phi, f_minus_phi_H2, C_1, mfs, tails):
 
     See prop:DtN-error.
     """
-    N = fourier.degree(mfs["Pi_N_DtN_difference_f_tilde"])
     mismatch = trace_mismatch(phi, mfs, tails)
     input_error = upper((1 + C_1) * f_minus_phi_H2)
     trace_error = upper(C_1 * mismatch["phi_minus_f_tilde_L2"])
     tail_error = tails["DtN_difference_f_tilde_tail_H1"]
     return {
-        "h_tilde": (fourier.pad(fourier.Lambda_dec(phi), N)
-                    + mfs["Pi_N_DtN_difference_f_tilde"]),
+        "h_tilde": dtn_polynomial(phi, mfs),
         **mismatch,
         "input_error_H1": input_error,
         "trace_error_H1": trace_error,

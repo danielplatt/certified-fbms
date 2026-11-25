@@ -44,3 +44,9 @@ def record(x):
     return {"lower_dyadic": [str(low[0]), int(low[1])],
             "upper_dyadic": [str(high[0]), int(high[1])],
             "display": x.str(20)}
+
+
+def endpoint(result, name, side="upper"):
+    """Read the exact dyadic endpoint of a recorded bound."""
+    mantissa, exponent = result["bounds"][name][f"{side}_dyadic"]
+    return arb((int(mantissa), exponent))

@@ -160,6 +160,14 @@ def coefficient_l1(f):
                        for row in f], dtype=object)
 
 
+def circle_lower_bounds(f):
+    """Lower bounds for a real polynomial from its mean and nonconstant modes."""
+    constant = degree(f)
+    tail = f.copy()
+    tail[:, constant] = acb(0)
+    return np.array([value.real.lower() for value in f[:, constant]]) - coefficient_l1(tail)
+
+
 def evaluate(f, theta):
     """Enclose real values on an Arb theta interval, returning shape (b, ...).
 

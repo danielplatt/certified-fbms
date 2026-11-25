@@ -14,9 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from certificate.bounds import nonlinear
 from certificate.util import fourier
-from certificate.util.arithmetic import cross, record, upper
+from certificate.util.arithmetic import cross, endpoint, record, upper
+from certificate.util.fourier import circle_lower_bounds
 from certificate.util.frame import _real_samples
-from certificate.util.input import FOLDER, input_hashes, load_candidate, load_settings
+from certificate.util.input import (
+    FOLDER, fixed_point_result, input_hashes, load_candidate, load_settings, read_result,
+)
 
 
 def speed_approximation(P, degree, samples):
@@ -37,14 +40,6 @@ def speed_approximation(P, degree, samples):
             s[k, degree + n] = value
             s[k, degree - n] = value.conjugate()
     return s
-
-
-def circle_lower_bounds(f):
-    """Lower bounds for a real polynomial from its mean and nonconstant modes."""
-    constant = fourier.degree(f)
-    tail = f.copy()
-    tail[:, constant] = acb(0)
-    return np.array([value.real.lower() for value in f[:, constant]]) - fourier.coefficient_l1(tail)
 
 
 def speed_error_L2(P, s, panels):
@@ -77,29 +72,12 @@ def speed_error_L2(P, s, panels):
 def certified_perturbation(case, hashes):
     """Read the existence radius and the boundary normalization slope for this input."""
     results = FOLDER / "results"
-    filename = f"{case}_fixed_point_bounds.json"
-    fixed_path = results / filename
-    if not fixed_path.exists():
-        fixed_path = FOLDER / "example_output" / filename
-    if not fixed_path.is_file():
-        raise FileNotFoundError(f"Missing {filename}. Run python certificate/certify.py first.")
-    fixed = json.loads(fixed_path.read_text())
-    if fixed["inputs_sha256"] != hashes or fixed["fixed_point_inequalities_pass"] is not True:
-        raise ValueError("The fixed-point certificate must verify existence for the current inputs.")
-
+    fixed = fixed_point_result(case, hashes)
     nonlinear_path = results / f"{case}_nonlinear_bounds.json"
-    if nonlinear_path.exists():
-        bounds = json.loads(nonlinear_path.read_text())
-    else:
+    if not nonlinear_path.is_file():
         results.mkdir(exist_ok=True)
-        bounds = nonlinear.run_certificate(case)
-    if bounds["inputs_sha256"] != hashes:
-        raise ValueError("The nonlinear bounds must correspond to the current inputs.")
-
-    def endpoint(result, name):
-        mantissa, exponent = result["bounds"][name]["upper_dyadic"]
-        return arb((int(mantissa), exponent))
-
+        nonlinear.run_certificate(case)
+    bounds = read_result(nonlinear_path, hashes)
     return endpoint(fixed, "r"), endpoint(bounds, "normalization_slope")
 
 
