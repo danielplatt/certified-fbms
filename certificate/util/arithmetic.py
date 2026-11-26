@@ -36,6 +36,23 @@ def arb_array(values):
     return result
 
 
+def binary64_enclosure(A):
+    """Enclose every Arb entry by binary64 endpoints."""
+    A = np.asarray(A, dtype=object)
+    low, high = np.empty(A.shape), np.empty(A.shape)
+    for index in np.ndindex(A.shape):
+        x = A[index]
+        a, b = x.lower(), x.upper()
+        low[index], high[index] = float(a), float(b)
+        assert np.isfinite(low[index]) and np.isfinite(high[index])
+        if arb(low[index]) > a:
+            low[index] = np.nextafter(low[index], -np.inf)
+        if arb(high[index]) < b:
+            high[index] = np.nextafter(high[index], np.inf)
+        assert arb(low[index]) <= a and b <= arb(high[index])
+    return low, high
+
+
 def record(x):
     """Export exact "dyadic" endpoints of the from integer*2^(integer); 
     the decimal display is not an endpoint."""

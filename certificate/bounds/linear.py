@@ -18,7 +18,6 @@ from certificate.util.fit_mfs import MFSFitter
 from certificate.util.frame import frame_approximation, basis_errors
 from certificate.util.geometry import scaled_configuration_velocities
 from certificate.util.input import FOLDER, input_hashes, load_candidate, load_settings
-from certificate.util.intlab import inverse_A_bound
 from certificate.util.mfs import load_mfs, mfs_fourier_coefficients
 
 
@@ -598,6 +597,8 @@ def a_priori_bound(base, geometry, collar, alpha_tilde, beta_tilde):
 
 
 def run_certificate(case):
+    from certificate.util.intlab import inverse_A_bound
+
     # Load the case and set the interval arithmetic precision.
     settings = load_settings(case)
     ctx.prec = settings["precision"]

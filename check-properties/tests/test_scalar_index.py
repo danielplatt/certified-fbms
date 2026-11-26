@@ -45,13 +45,12 @@ def test_scalar_dtn_on_two_antipodal_caps():
         assert norm(exact - matrix) < epsilon < 2 / (2 * length).sinh()
 
 
-def test_fifth_eigenvalue_includes_matrix_uncertainty(tmp_path, monkeypatch):
-    monkeypatch.setattr("util.spectral_eigenvalue.shutil.which", lambda _: None)
+def test_fifth_eigenvalue_includes_matrix_uncertainty(tmp_path):
     with ctx.workprec(160):
         matrix = np.full((6, 6), arb(0), dtype=object)
         for i, value in enumerate((-4, -3, -2, -1, 1, 1)):
             matrix[i, i] = arb(value)
         matrix[4, 5] = matrix[5, 4] = arb(0, 0.125)
-        _, bounds = fifth_eigenvalue(matrix, enclosure_path=tmp_path / "matrix.mat")
+        bounds = fifth_eigenvalue(matrix, enclosure_path=tmp_path / "matrix.mat")
         # The corner with both off-diagonals equal to 1/8 attains 7/8.
         assert arb("0.874999") < bounds["fifth_eigenvalue_lower"] <= arb("0.875")

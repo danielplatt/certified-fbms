@@ -3,29 +3,12 @@
 from pathlib import Path
 import subprocess
 
-import numpy as np
-from flint import arb
 from scipy.io import loadmat, savemat
+
+from certificate.util.arithmetic import binary64_enclosure
 
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def binary64_enclosure(A):
-    """Enclose every Arb entry by binary64 endpoints."""
-    A = np.asarray(A, dtype=object)
-    low, high = np.empty(A.shape), np.empty(A.shape)
-    for index in np.ndindex(A.shape):
-        x = A[index]
-        a, b = x.lower(), x.upper()
-        low[index], high[index] = float(a), float(b)
-        assert np.isfinite(low[index]) and np.isfinite(high[index])
-        if arb(low[index]) > a:
-            low[index] = np.nextafter(low[index], -np.inf)
-        if arb(high[index]) < b:
-            high[index] = np.nextafter(high[index], np.inf)
-        assert arb(low[index]) <= a and b <= arb(high[index])
-    return low, high
 
 
 def inverse_A_bound(A, case):

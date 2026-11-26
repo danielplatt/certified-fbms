@@ -109,7 +109,7 @@ def run(case="b61", N=1):
     output.mkdir(exist_ok=True)
     enclosure_path = output / f"{case}_scalar_N{N}.mat"
     print(f"Verifying the fifth eigenvalue of the {len(matrix)} x {len(matrix)} matrix", flush=True)
-    method, eigenvalue = fifth_eigenvalue(matrix, enclosure_path=enclosure_path)
+    eigenvalue = fifth_eigenvalue(matrix, enclosure_path=enclosure_path)
     geometry_error = upper(C_Lambda * r)
     b_N = (eigenvalue["fifth_eigenvalue_lower"] - epsilon_N - geometry_error - weight["epsilon_spec_upper"]).lower()
     margin = (a_N * b_N - weight["m_N_upper"]**2).lower()
@@ -131,7 +131,6 @@ def run(case="b61", N=1):
         "matrix_enclosure": enclosure_path.name,
         "basis_order": "circle, then constant/cos1/sin1/.../cosN/sinN",
         "scalar_mfs": fit,
-        "fifth_eigenvalue_method": method,
         "bounds": {name: record(value) for name, value in bounds.items()},
         "shifted_coordinate_gram": [[record(gram[i, j]) for j in range(3)] for i in range(3)],
         # Positivity on a codimension-four subspace and the known directions:

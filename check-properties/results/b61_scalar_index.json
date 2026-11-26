@@ -13,7 +13,6 @@
     "fit_ratio": "0.1",
     "trace_degree": 7
   },
-  "fifth_eigenvalue_method": "Arb",
   "bounds": {
     "r_upper": {
       "lower_dyadic": [
