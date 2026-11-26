@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent))
 from certificate.util.arithmetic import cross, endpoint, record, upper
 from certificate.util.input import FOLDER, input_hashes, load_candidate_coefficients, load_settings, read_result
 
-selected_indices = {36, 41, 53}  # One-based boundary component labels.
+selected_indices = {36, 42, 53}  # One-based boundary component labels.
 
 
 def area_vector(coefficients):
