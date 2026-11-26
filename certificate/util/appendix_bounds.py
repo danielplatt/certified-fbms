@@ -47,8 +47,9 @@ def collar_bound(c0, omega, r_star=0):
         Here Lambda_c is the rescaled DtN operator and Lambda_dec multiplies mode n
         by |n|. All operator bounds use omega and are uniform on the ball.
 
-    See lem:decoupled-collar, cor:decoupled-explicit-bounds and
-    prop:configuration-collars.
+    See eqn:conformal_collar_width, lem:decoupled-collar and
+    cor:decoupled-explicit-bounds. The uniform collar condition is stated
+    immediately before lem:configuration-bounds.
     """
     omega, r_star = arb(omega), arb(r_star)
     assert omega.is_finite() and omega > 0
@@ -347,7 +348,7 @@ def boundary_projection(P, H, normalization, Gamma_prime_Linf):
         P_cross_H_H1: Bound for ||P cross H||_H1.
         Gamma_T_H_H1: Bound for ||Gamma^T H||_H1.
 
-    See prop:boundary-projection.
+    See lem:boundary-projection.
     """
     P_cross_H_H1 = fourier.Hs_norm(fourier.cross(P, H), 1)
     bound = upper(

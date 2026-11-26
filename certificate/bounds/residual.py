@@ -46,7 +46,7 @@ def compute_residual(c0, P, free_coordinates, field, settings):
     h_tilde = dtn["h_tilde"]
     Lambda_gamma0_minus_h_tilde_H1 = dtn["error_H1"]
 
-    # prop:boundary-projection and eqn:residual-proof-Gamma-part.
+    # lem:boundary-projection and eqn:residual-proof-Gamma-part.
     Gamma_prime_Linf = Gamma_prime_bound(P, settings["subdivisions"])
     projection = boundary_projection(P, h_tilde, normalization, Gamma_prime_Linf)
     Gamma_T_h_tilde_H1 = projection["Gamma_T_H_H1"]

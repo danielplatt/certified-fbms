@@ -1,6 +1,7 @@
 Place INTLAB V14.1 in `certificate/INTLAB/Intlab_V14.1/` and make `matlab` available on `PATH`.
 
 Run `python certificate/certify.py` from the repository root.
+The runtime is around 5 days.
 
 Here is the suggested order to review the code in this directory:
 

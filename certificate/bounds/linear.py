@@ -306,8 +306,8 @@ class Assembly:
             bound for the L2 difference between the i-th B* column and
             (Id-Pi_N)polynomial. The caller applies this high-mode projection.
 
-        See eqn:fourier-fourier-calculation, lem:configuration-linearisation,
-        eqn:B-Fourier-columns and eqn:B-moduli-columns.
+        See eqn:Fourier-Fourier-approximation, eqn:Fourier-Fourier-error,
+        lem:configuration-linearisation, eqn:B-Fourier-columns and eqn:B-moduli-columns.
         """
         # This column's DtN approximation and its H1 error.
         h_tilde, error = column["h_tilde"], column["error_H1"]
@@ -484,7 +484,7 @@ def bound_C(base, geometry, C_1, N):
             <Cv,v>_L2 >= C_lower*||v||_L2^2 on the high-mode subspace.
         C_inverse_bound: Upper bound for ||C^-1||_(L2->L2) on that subspace.
 
-    See eqn:linearisation-C-bound and prop:fourier-products-commutators.
+    See eqn:linearisation-C-bound and eqn:C-commutator.
     """
     c_infinity = (1/(2*arb.pi().tanh())).sqrt()
     commutator = upper((arb.pi()/6).sqrt()*geometry["Gamma_second_L2_max"])

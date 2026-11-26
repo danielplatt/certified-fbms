@@ -10,7 +10,7 @@ from . import fourier
 
 
 def Gamma_prime_bound(P, subdivisions):
-    """Bound ||Gamma'||_infinity in prop:boundary-projection, Frobenius norm.
+    """Bound ||Gamma'||_infinity in lem:boundary-projection, Frobenius norm.
 
     Use the same subdivision into closed intervals on each circle component, evaluating only first derivatives.
     """

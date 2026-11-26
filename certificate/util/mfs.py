@@ -67,7 +67,7 @@ def verify_source_placement(c0, s):
 
 def source_fourier_factors(c0, s):
     """Compute q from eqn:mfs-fourier-ratios and the logarithmic constant factors
-    from \hat{\tilde{f}} in prop:mfs-fourier-coefficients.
+    from the zero-mode formula in prop:mfs-fourier-coefficients.
 
     Inputs are exact normalized sources, as constructed by mfs_from_data.
     Strict cap membership determines the sign of p_k.s_l-cos(r_k).

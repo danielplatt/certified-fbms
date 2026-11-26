@@ -2,8 +2,9 @@
 
 Only the source geometry, approximate inverse and Fourier-tail weights survive
 between inputs. Fourier kernels are constructed for one boundary at a time.
-The solve chooses trial coefficients; the explicit appendix formulas certify
-the resulting frozen field independently of the accuracy of that solve.
+The solve chooses trial coefficients. The formulas in prop:mfs-fourier-coefficients
+and prop:mfs-truncation-bounds certify the resulting frozen field independently
+of the accuracy of that solve.
 """
 
 import numpy as np

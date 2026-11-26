@@ -85,8 +85,7 @@ def nonlinear_block_bounds(gamma0_H2, Gamma_H2, r, C_c, normalization, dtn):
         "h_square": upper(C_c*(h*h + d_h*(h+h0))/2),
         # eqn:20261114d and eqn:20261114e.
         "gamma_h": upper(C_c*(g*h + E*h + g0*d_h)),
-        # The remaining terms from prop:linearisation-general are not yet
-        # written in prop:nonlinear. For unit configuration directions use
+        # For unit configuration directions, eqn:quadratic-Smm-remaining uses
         # a<f,t>-a0<f0,t0> = (a-a0)<f,t>+a0<f-f0,t>+a0<f0,t-t0>,
         # with (a,f,t)=(alpha_tilde,h_x,partial_eta h_x) or
         # (beta_tilde,gamma_v',partial_eta h_x), then Cauchy--Schwarz and
