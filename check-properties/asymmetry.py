@@ -16,8 +16,6 @@ sys.path.insert(0, str(HERE.parent))
 from certificate.util.arithmetic import cross, endpoint, record, upper
 from certificate.util.input import FOLDER, input_hashes, load_candidate_coefficients, load_settings, read_result
 
-selected_indices = {36, 42, 53}  # One-based boundary component labels.
-
 
 def area_vector(coefficients):
     """Compute A(P_k) from its real orthonormal Fourier coefficients."""
@@ -28,7 +26,17 @@ def area_vector(coefficients):
 
 
 def run(case="b61"):
-    ctx.prec = load_settings(case)["precision"]
+    settings = load_settings(case)
+    ctx.prec = settings["precision"]
+    _, coefficients = load_candidate_coefficients(FOLDER / f"input_data/{case}_candidate.json")
+    indices = settings["asymmetry_indices"]
+    if (not isinstance(indices, list) or len(indices) != 3
+            or not all(type(i) is int and 1 <= i <= len(coefficients) for i in indices)
+            or len(set(indices)) != 3):
+        raise ValueError(
+            f"asymmetry_indices must contain three distinct integer labels from 1 to {len(coefficients)}")
+    indices = sorted(indices)
+
     hashes = input_hashes(case)
     results = HERE / "results"
     spectral = read_result(results / f"{case}_scalar_index.json", hashes)
@@ -36,16 +44,14 @@ def run(case="b61"):
     epsilon_gamma = endpoint(spectral, "epsilon_gamma_upper")
     c_d = upper(arb.pi() * (1 + speed) * epsilon_gamma)
 
-    _, coefficients = load_candidate_coefficients(FOLDER / f"input_data/{case}_candidate.json")
     vectors = {k: area_vector(row) for k, row in enumerate(coefficients, start=1)}
     norms = {k: (vector @ vector).sqrt() for k, vector in vectors.items()}
     gaps = [(norms[i] - norm_j).abs_lower()
-            for i in selected_indices for j, norm_j in norms.items() if j != i]
+            for i in indices for j, norm_j in norms.items() if j != i]
     if not all(gap > 2 * c_d for gap in gaps):
         raise ArithmeticError("Could not separate all selected area-vector norms by more than 2*c_d")
     min_gap = min(gaps)
 
-    indices = sorted(selected_indices)
     error = arb(0, c_d)
     rows = [[coordinate + error for coordinate in vectors[k]] for k in indices]
     determinant = arb_mat(rows).det()

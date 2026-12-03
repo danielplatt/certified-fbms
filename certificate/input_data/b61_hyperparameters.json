@@ -3,6 +3,11 @@
   "N": 96,
   "omega": "1.8",
   "subdivisions": 512,
+  "asymmetry_indices": [
+    36,
+    42,
+    53
+  ],
   "free_coordinates": [
     0,
     1,
